@@ -1,0 +1,2929 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>МЕГАЩУКА — Погоня по річці</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+    canvas { display: block; touch-action: none; }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+    .animate-float { animation: floatSlow 2.6s ease-in-out infinite; }
+    @keyframes pulseRing {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.04); }
+    }
+    .animate-pulse-btn { animation: pulseRing 1.8s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased flex items-center justify-center w-full h-full">
+  <div id="app" class="relative flex flex-col items-center justify-center w-full h-full p-0 sm:p-3 overflow-hidden">
+    <!-- Main Game Frame -->
+    <div id="gameFrame" class="relative w-full h-full sm:w-auto sm:h-full sm:max-h-[860px] sm:aspect-[9/16] max-w-[520px] sm:rounded-2xl overflow-hidden shadow-2xl border-0 sm:border border-[var(--border)] bg-[#0b2e3c]">
+      <canvas id="gameCanvas" class="w-full h-full cursor-crosshair"></canvas>
+
+      <!-- Minimal Top Utility Bar (always unobtrusive) -->
+      <div id="topControls" class="pointer-events-none absolute top-2 left-2 right-2 flex items-start justify-between z-20 gap-2">
+        <!-- Left HUD (gameplay only) -->
+        <div id="hudLeft" class="hidden flex-col gap-1 pointer-events-none">
+          <div id="hpBar" class="flex items-center gap-1 px-2 py-1 rounded-full bg-black/45 backdrop-blur-sm border border-white/15"></div>
+          <div id="ammoBar" class="flex items-center gap-1 px-2 py-1 rounded-full bg-black/45 backdrop-blur-sm border border-white/15"></div>
+          <div id="boostBadge" class="hidden text-xs font-bold px-2 py-0.5 rounded-full bg-amber-400 text-slate-900 shadow">СУПЕР-ЗАЛП!</div>
+        </div>
+
+        <!-- Center Progress / Boss Bar -->
+        <div id="hudCenter" class="hidden flex-1 flex-col items-center pt-0.5 min-w-0">
+          <!-- River progress -->
+          <div id="riverProgressWrap" class="w-full max-w-[200px] bg-black/45 backdrop-blur-sm rounded-full p-1 border border-white/15">
+            <div class="flex items-center justify-between px-1.5 text-xs font-bold text-white/95 mb-0.5 leading-none">
+              <span>РІЧКА</span>
+              <span id="progressPct" class="tabular-nums">0%</span>
+              <span>ОЗЕРО</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-white/15 overflow-hidden">
+              <div id="riverProgressFill" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-300 to-amber-300 transition-all duration-100" style="width:0%"></div>
+            </div>
+          </div>
+
+          <!-- Boss HP bar -->
+          <div id="bossBarWrap" class="hidden w-full max-w-[260px] bg-black/60 backdrop-blur-sm rounded-xl p-1.5 border border-rose-400/50 shadow-lg">
+            <div class="flex items-center justify-between px-1 text-xs font-black tracking-wide text-rose-200 leading-none mb-1">
+              <span id="bossName">ГІГАНТСЬКА ЩУКА</span>
+              <span id="bossPhaseTag" class="text-amber-300 tabular-nums">ФАЗА 1</span>
+            </div>
+            <div class="relative w-full h-3 rounded-full bg-slate-900/90 overflow-hidden border border-white/15">
+              <div id="bossHpFill" class="h-full bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400 transition-all duration-100" style="width:100%"></div>
+              <div class="absolute inset-y-0 left-1/3 w-px bg-black/60"></div>
+              <div class="absolute inset-y-0 left-2/3 w-px bg-black/60"></div>
+            </div>
+          </div>
+
+          <div id="scoreText" class="mt-1 text-xs font-extrabold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] tabular-nums">0</div>
+        </div>
+
+        <!-- Right Quick Buttons -->
+        <div class="flex items-center gap-1.5 pointer-events-auto shrink-0 ml-auto">
+          <button id="btnMute" title="Звук" class="w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 active:scale-95 text-white border border-white/20 backdrop-blur-sm flex items-center justify-center text-sm transition">
+            🔊
+          </button>
+          <button id="btnPause" title="Пауза" class="hidden w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 active:scale-95 text-white border border-white/20 backdrop-blur-sm flex items-center justify-center text-sm font-bold transition">
+            ❚❚
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Gameplay Touch / Quick Action Bar -->
+      <div id="bottomControls" class="hidden pointer-events-none absolute bottom-3 left-3 right-3 flex items-end justify-between z-20">
+        <div class="pointer-events-auto flex items-center gap-2">
+          <button id="btnAutoFire" class="px-3 py-2 rounded-xl bg-black/50 hover:bg-black/70 active:scale-95 text-xs font-bold text-emerald-300 border border-emerald-400/40 backdrop-blur-sm transition">
+            АВТО: ВКЛ
+          </button>
+          <button id="btnReload" class="px-3 py-2 rounded-xl bg-black/50 hover:bg-black/70 active:scale-95 text-xs font-bold text-amber-200 border border-amber-300/35 backdrop-blur-sm transition">
+            ↻ ЗАРЯД
+          </button>
+        </div>
+        <button id="btnDash" class="pointer-events-auto relative px-4 py-2.5 rounded-2xl bg-cyan-500/85 hover:bg-cyan-400 active:scale-90 text-xs font-black tracking-wide text-slate-950 border-2 border-white/60 shadow-lg transition">
+          <span id="dashLabel">РИВОК!</span>
+        </button>
+      </div>
+
+      <!-- Cutscene Controls -->
+      <div id="cutsceneOverlay" class="hidden absolute inset-0 pointer-events-none z-20 flex flex-col justify-between p-4">
+        <div class="flex justify-end pointer-events-auto pt-9">
+          <button id="btnSkipIntro" class="px-3.5 py-1.5 rounded-full bg-black/55 hover:bg-black/80 active:scale-95 text-xs font-bold text-white border border-white/25 backdrop-blur-sm transition">
+            ПРОПУСТИТИ ⏭
+          </button>
+        </div>
+        <div class="mb-6 flex justify-center">
+          <div id="cutsceneCaption" class="max-w-[92%] px-4 py-2.5 rounded-2xl bg-black/65 backdrop-blur-md border border-white/20 text-center text-sm font-bold text-white shadow-xl"></div>
+        </div>
+      </div>
+
+      <!-- Title Overlay -->
+      <div id="titleOverlay" class="absolute inset-0 z-30 flex flex-col items-center justify-between py-10 px-5 bg-gradient-to-b from-black/45 via-black/15 to-black/70">
+        <div class="flex flex-col items-center text-center mt-8 animate-float">
+          <span class="px-3 py-1 rounded-full text-xs font-black tracking-widest uppercase bg-amber-400 text-slate-950 shadow mb-3">
+            Рівень 1 • Прототип для Android
+          </span>
+          <h1 class="text-4xl sm:text-5xl font-black tracking-tight text-white drop-shadow-[0_4px_0_rgba(12,50,60,0.95)] leading-none">
+            МЕГА<span class="text-amber-300">ЩУКА</span>
+          </h1>
+          <p class="mt-2.5 text-sm font-semibold text-cyan-100 drop-shadow max-w-[300px]">
+            Два рибалки, весла і помпова рушниця проти річкового монстра
+          </p>
+        </div>
+
+        <div class="w-full max-w-[300px] flex flex-col gap-2.5 mb-2">
+          <button id="btnPlay" class="animate-pulse-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-400 hover:brightness-110 active:scale-95 text-slate-950 font-black text-lg tracking-wide shadow-[0_6px_0_#92400e] border border-amber-200 transition">
+            ▶ ПОЧАТИ ПОГОНЮ
+          </button>
+          <button id="btnStartBoss" class="w-full py-2.5 rounded-2xl bg-rose-600/90 hover:bg-rose-500 active:scale-95 text-white font-extrabold text-sm tracking-wide border border-rose-300/60 shadow-lg transition">
+            ⚔ ОДРАЗУ ДО БОСА (ОЗЕРО)
+          </button>
+          <div class="mt-1 rounded-2xl bg-black/50 backdrop-blur-sm border border-white/15 p-3 text-xs text-white/90 space-y-1 text-center">
+            <div class="font-bold text-amber-300">Керування</div>
+            <div>📱 <b>Телефон:</b> тягни пальцем для човна • авто-постріл • кнопка «РИВОК!»</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • миша + клік (помпа) • Пробіл (ривок)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pauseOverlay" class="hidden absolute inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-sm p-6">
+        <div class="w-full max-w-[270px] rounded-2xl bg-slate-900/95 border border-white/20 p-5 text-center shadow-2xl space-y-3">
+          <h2 class="text-2xl font-black text-white">ПАУЗА</h2>
+          <button id="btnResume" class="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-sm transition">
+            ▶ ПРОДОВЖИТИ
+          </button>
+          <button id="btnRestartPause" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm transition">
+            ↻ ПОЧАТИ ЗНОВУ
+          </button>
+          <button id="btnMenuPause" class="w-full py-2 rounded-xl text-white/75 hover:text-white font-semibold text-xs transition">
+            На головну
+          </button>
+        </div>
+      </div>
+
+      <!-- End Overlay (Victory / Game Over) -->
+      <div id="endOverlay" class="hidden absolute inset-0 z-30 flex items-center justify-center bg-black/65 backdrop-blur-sm p-5">
+        <div class="w-full max-w-[300px] rounded-3xl bg-slate-900/95 border border-white/20 p-6 text-center shadow-2xl space-y-4">
+          <div id="endEmoji" class="text-5xl">🏆</div>
+          <div>
+            <h2 id="endTitle" class="text-2xl font-black text-amber-300">ПЕРЕМОГА!</h2>
+            <p id="endSubtitle" class="mt-1 text-sm text-white/85">Юшка буде королівською!</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="rounded-xl bg-white/10 p-2.5">
+              <div class="text-white/60 font-semibold">РАХУНОК</div>
+              <div id="endScore" class="text-lg font-black text-white tabular-nums mt-0.5">0</div>
+            </div>
+            <div class="rounded-xl bg-white/10 p-2.5">
+              <div class="text-white/60 font-semibold">ЗБИТО РИБ</div>
+              <div id="endKills" class="text-lg font-black text-emerald-300 tabular-nums mt-0.5">0</div>
+            </div>
+          </div>
+          <div class="flex flex-col gap-2">
+            <button id="btnRetry" class="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-black text-base shadow-[0_4px_0_#92400e] transition">
+              ↻ ГРАТИ ЗНОВУ
+            </button>
+            <button id="btnRetryBoss" class="hidden w-full py-2.5 rounded-2xl bg-rose-600/90 hover:bg-rose-500 active:scale-95 text-white font-bold text-sm transition">
+              ⚔ ЩЕ РАЗ БОС
+            </button>
+            <button id="btnMenuEnd" class="w-full py-2 rounded-xl text-white/75 hover:text-white font-semibold text-xs transition">
+              На головну
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stage Transition Banner -->
+      <div id="banner" class="hidden pointer-events-none absolute top-28 left-4 right-4 z-20 flex justify-center">
+        <div id="bannerText" class="px-5 py-2.5 rounded-2xl bg-black/70 backdrop-blur-md border-2 border-amber-300/80 text-center text-base font-black tracking-wide text-amber-200 shadow-2xl"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // Logical coordinate system (portrait Android-friendly 9:16)
+  const W = 480;
+  const H = 853;
+  const RIVER_LEN = 3800; // Distance to reach the lake
+  const MAX_HP = 5;
+  const MAG_SIZE = 6;
+
+  // DOM refs
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const hudLeft = document.getElementById('hudLeft');
+  const hudCenter = document.getElementById('hudCenter');
+  const hpBar = document.getElementById('hpBar');
+  const ammoBar = document.getElementById('ammoBar');
+  const boostBadge = document.getElementById('boostBadge');
+  const riverProgressWrap = document.getElementById('riverProgressWrap');
+  const riverProgressFill = document.getElementById('riverProgressFill');
+  const progressPct = document.getElementById('progressPct');
+  const bossBarWrap = document.getElementById('bossBarWrap');
+  const bossHpFill = document.getElementById('bossHpFill');
+  const bossPhaseTag = document.getElementById('bossPhaseTag');
+  const scoreText = document.getElementById('scoreText');
+  const btnMute = document.getElementById('btnMute');
+  const btnPause = document.getElementById('btnPause');
+  const bottomControls = document.getElementById('bottomControls');
+  const btnAutoFire = document.getElementById('btnAutoFire');
+  const btnReload = document.getElementById('btnReload');
+  const btnDash = document.getElementById('btnDash');
+  const dashLabel = document.getElementById('dashLabel');
+  const cutsceneOverlay = document.getElementById('cutsceneOverlay');
+  const cutsceneCaption = document.getElementById('cutsceneCaption');
+  const btnSkipIntro = document.getElementById('btnSkipIntro');
+  const titleOverlay = document.getElementById('titleOverlay');
+  const btnPlay = document.getElementById('btnPlay');
+  const btnStartBoss = document.getElementById('btnStartBoss');
+  const pauseOverlay = document.getElementById('pauseOverlay');
+  const btnResume = document.getElementById('btnResume');
+  const btnRestartPause = document.getElementById('btnRestartPause');
+  const btnMenuPause = document.getElementById('btnMenuPause');
+  const endOverlay = document.getElementById('endOverlay');
+  const endEmoji = document.getElementById('endEmoji');
+  const endTitle = document.getElementById('endTitle');
+  const endSubtitle = document.getElementById('endSubtitle');
+  const endScore = document.getElementById('endScore');
+  const endKills = document.getElementById('endKills');
+  const btnRetry = document.getElementById('btnRetry');
+  const btnRetryBoss = document.getElementById('btnRetryBoss');
+  const btnMenuEnd = document.getElementById('btnMenuEnd');
+  const banner = document.getElementById('banner');
+  const bannerText = document.getElementById('bannerText');
+
+  // HiDPI canvas setup
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  // =========================================================================
+  // PROCEDURAL WEB AUDIO SFX ENGINE (No external files needed)
+  // =========================================================================
+  const SFX = {
+    ctx: null,
+    muted: false,
+    noiseBuf: null,
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        // Prebuild white noise buffer
+        const len = this.ctx.sampleRate * 1.2;
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    },
+    _tone(freq, freqEnd, dur, type = 'sine', vol = 0.14, delay = 0) {
+      if (this.muted || !this.ctx) return;
+      const t = this.ctx.currentTime + delay;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(this.ctx.destination);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    },
+    _noise(dur, filterFreq, filterType = 'lowpass', vol = 0.18, delay = 0, q = 1) {
+      if (this.muted || !this.ctx || !this.noiseBuf) return;
+      const t = this.ctx.currentTime + delay;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = filterType;
+      f.frequency.setValueAtTime(filterFreq, t);
+      f.Q.value = q;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f).connect(g).connect(this.ctx.destination);
+      src.start(t);
+      src.stop(t + dur + 0.02);
+    },
+    shotgun(boost = false) {
+      // Heavy boom
+      this._tone(boost ? 170 : 135, 36, 0.2, 'sawtooth', boost ? 0.24 : 0.2);
+      this._noise(0.18, boost ? 1900 : 1350, 'lowpass', 0.26, 0, 0.8);
+      // Iconic chk-chk pump rack slightly after blast
+      this._noise(0.045, 2200, 'bandpass', 0.11, 0.15, 2.5);
+      this._noise(0.055, 2900, 'bandpass', 0.12, 0.22, 3.0);
+    },
+    reload() {
+      this._noise(0.05, 1800, 'bandpass', 0.1, 0, 3);
+      this._tone(620, 880, 0.06, 'triangle', 0.06, 0.03);
+      this._noise(0.06, 2600, 'bandpass', 0.12, 0.12, 3.2);
+    },
+    splash(big = false) {
+      this._noise(big ? 0.55 : 0.24, big ? 900 : 1300, 'bandpass', big ? 0.26 : 0.12, 0, 0.7);
+      if (big) this._tone(120, 42, 0.35, 'triangle', 0.18);
+    },
+    snap() {
+      this._tone(1400, 260, 0.09, 'sawtooth', 0.16);
+      this._noise(0.08, 3500, 'highpass', 0.15);
+    },
+    hit() {
+      this._tone(280, 120, 0.07, 'square', 0.07);
+    },
+    fishDie() {
+      this._tone(420, 140, 0.14, 'triangle', 0.1);
+      this._noise(0.12, 1600, 'bandpass', 0.1, 0.02, 1.2);
+    },
+    hurt() {
+      this._tone(160, 55, 0.28, 'sawtooth', 0.2);
+      this._noise(0.22, 700, 'lowpass', 0.22);
+    },
+    dash() {
+      this._noise(0.22, 1600, 'bandpass', 0.15, 0, 0.9);
+      this._tone(220, 520, 0.15, 'sine', 0.08);
+    },
+    pickup() {
+      this._tone(520, 780, 0.1, 'triangle', 0.13);
+      this._tone(780, 1040, 0.16, 'triangle', 0.13, 0.08);
+    },
+    roar() {
+      this._tone(150, 52, 0.55, 'sawtooth', 0.22);
+      this._tone(112, 46, 0.6, 'triangle', 0.16);
+      this._noise(0.5, 550, 'lowpass', 0.2);
+    },
+    victory() {
+      [523, 659, 784, 1046].forEach((f, i) => {
+        this._tone(f, f * 1.02, 0.28, 'triangle', 0.14, i * 0.11);
+      });
+    },
+    gameOver() {
+      [330, 294, 247, 196].forEach((f, i) => {
+        this._tone(f, f * 0.92, 0.3, 'sawtooth', 0.09, i * 0.14);
+      });
+    }
+  };
+
+  // =========================================================================
+  // GAME STATE
+  // =========================================================================
+  const state = {
+    mode: 'title', // title | intro | chase | transition | boss | victory | gameover
+    paused: false,
+    time: 0,
+    scrollY: 0,
+    distance: 0,
+    score: 0,
+    kills: 0,
+    shake: 0,
+    hitStop: 0,
+    flashAlpha: 0,
+    bannerTimer: 0,
+    autoFire: true,
+    isTouch: false,
+    introT: 0,
+    introStage: 0,
+    transitionT: 0,
+    spawnTimer: 0,
+    obstacleTimer: 0,
+    pickupTimer: 0,
+    riverPikeTimer: 3.5,
+    fromBossShortcut: false,
+
+    // Lake visual morph factor (0 = narrow river, 1 = wide lake)
+    lakeFactor: 0,
+
+    // Boat / Players
+    boat: {
+      x: W / 2,
+      y: H * 0.72,
+      vx: 0,
+      vy: 0,
+      tilt: 0,
+      angle: 0,
+      hp: MAX_HP,
+      invuln: 0,
+      ammo: MAG_SIZE,
+      reloading: false,
+      reloadTimer: 0,
+      reloadDur: 0.95,
+      fireCd: 0,
+      pumpAnim: 0,
+      recoil: 0,
+      gunAngle: -Math.PI / 2,
+      oarPhase: 0,
+      dashTimer: 0,
+      dashCd: 0,
+      dashDirX: 0,
+      dashDirY: -1,
+      boostTimer: 0, // rapid / super spread powerup
+      muzzleTimer: 0
+    },
+
+    // Boss (Giant Pike)
+    boss: {
+      active: false,
+      x: W / 2,
+      y: 165,
+      vx: 0,
+      vy: 0,
+      angle: Math.PI / 2,
+      targetX: W / 2,
+      targetY: 165,
+      hp: 420,
+      maxHp: 420,
+      phase: 1,
+      state: 'swim', // swim | wave | lunge_warn | lunge | dive | ambush_track | ambush_lock | breach | summon | whirlpool | stunned | chase_swim | chase_wave | chase_debris | chase_lunge_warn | chase_lunge | defeated
+      stateT: 0,
+      attackCd: 2.2,
+      hurtFlash: 0,
+      depth: 0, // 0 surface, 1 deep underwater
+      scale: 1,
+      jawOpen: 0,
+      tailPhase: 0,
+      warnX: W / 2,
+      warnY: H / 2,
+      lungeStartX: W / 2,
+      lungeStartY: 150,
+      lungeEndX: W / 2,
+      lungeEndY: H + 120,
+      waveCount: 0,
+      chaseLane: W / 2
+    },
+
+    // Entity pools
+    bullets: [],
+    enemyBullets: [],
+    enemies: [],
+    obstacles: [],
+    pickups: [],
+    particles: [],
+    ripples: [],
+    shells: [],
+    popups: [],
+    bankProps: [],
+    reeds: []
+  };
+
+  // Input tracking
+  const keys = {};
+  const pointer = {
+    x: W / 2,
+    y: H * 0.25,
+    down: false,
+    draggingBoat: false,
+    dragId: null,
+    dragOffsetX: 0,
+    dragOffsetY: 0,
+    moved: false,
+    active: false
+  };
+
+  function getRiverBounds(y) {
+    // River bends softly and flares wide open when lakeFactor -> 1
+    const worldY = y - state.scrollY;
+    const bend = Math.sin(worldY * 0.0022) * 28 * (1 - state.lakeFactor);
+    const halfWidth = 178 + Math.sin(worldY * 0.004) * 14;
+    const lakeWiden = state.lakeFactor * 260;
+    const left = Math.max(-40, W / 2 + bend - halfWidth - lakeWiden);
+    const right = Math.min(W + 40, W / 2 + bend + halfWidth + lakeWiden);
+    return { left, right, center: (left + right) / 2 };
+  }
+
+  function showBanner(text, dur = 2.2) {
+    bannerText.textContent = text;
+    banner.classList.remove('hidden');
+    state.bannerTimer = dur;
+  }
+
+  function spawnPopup(x, y, text, color = '#fff', size = 16) {
+    state.popups.push({ x, y, text, color, size, vy: -52, life: 0.78, maxLife: 0.78 });
+  }
+
+  function spawnRipple(x, y, r = 8, maxR = 44, color = 'rgba(255,255,255,0.55)', lineW = 2) {
+    state.ripples.push({ x, y, r, maxR, color, lineW, life: 0, dur: 0.65 });
+  }
+
+  function spawnSplash(x, y, count = 12, speed = 140, color = '#e0f7ff', size = 4) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = (0.3 + Math.random() * 0.9) * speed;
+      state.particles.push({
+        x, y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 20,
+        r: size * (0.5 + Math.random() * 0.9),
+        color,
+        life: 0,
+        dur: 0.35 + Math.random() * 0.35,
+        gravity: 160
+      });
+    }
+  }
+
+  function spawnBankProps() {
+    state.bankProps = [];
+    for (let y = -120; y < H + 140; y += 56) {
+      addBankRow(y);
+    }
+  }
+
+  function addBankRow(y) {
+    const types = ['pine', 'bush', 'reed', 'rock', 'flower', 'willow'];
+    ['left', 'right'].forEach(side => {
+      const count = 1 + (Math.random() < 0.6 ? 1 : 0);
+      for (let i = 0; i < count; i++) {
+        state.bankProps.push({
+          side,
+          y: y + (Math.random() - 0.5) * 32,
+          inset: 14 + Math.random() * 44,
+          type: types[Math.floor(Math.random() * types.length)],
+          scale: 0.75 + Math.random() * 0.55,
+          seed: Math.random() * 100
+        });
+      }
+    });
+  }
+
+  // =========================================================================
+  // UI UPDATES
+  // =========================================================================
+  function updateHUD() {
+    // HP hearts
+    let hpHtml = '';
+    for (let i = 0; i < MAX_HP; i++) {
+      const full = i < state.boat.hp;
+      hpHtml += `<span class="text-sm leading-none ${full ? 'opacity-100' : 'opacity-25 grayscale'}">❤️</span>`;
+    }
+    hpBar.innerHTML = hpHtml;
+
+    // Shotgun shells
+    let ammoHtml = '';
+    if (state.boat.reloading) {
+      ammoHtml = `<span class="text-xs font-black text-amber-300 px-1 tracking-wide">ПЕРЕЗАРЯД...</span>`;
+    } else {
+      for (let i = 0; i < MAG_SIZE; i++) {
+        const has = i < state.boat.ammo;
+        ammoHtml += `<span class="inline-block w-2.5 h-4 rounded-t-sm border ${has ? 'bg-red-500 border-amber-300 shadow-[0_0_4px_rgba(251,191,36,0.6)]' : 'bg-white/10 border-white/20'}"></span>`;
+      }
+    }
+    ammoBar.innerHTML = ammoHtml;
+
+    if (state.boat.boostTimer > 0) {
+      boostBadge.classList.remove('hidden');
+      boostBadge.textContent = `СУПЕР-ЗАЛП ${state.boat.boostTimer.toFixed(1)}с`;
+    } else {
+      boostBadge.classList.add('hidden');
+    }
+
+    scoreText.textContent = `${state.score}`;
+
+    if (state.mode === 'chase' || state.mode === 'transition') {
+      riverProgressWrap.classList.remove('hidden');
+      bossBarWrap.classList.add('hidden');
+      const pct = Math.min(100, Math.round((state.distance / RIVER_LEN) * 100));
+      riverProgressFill.style.width = `${pct}%`;
+      progressPct.textContent = `${pct}%`;
+    } else if (state.mode === 'boss') {
+      riverProgressWrap.classList.add('hidden');
+      bossBarWrap.classList.remove('hidden');
+      const pct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
+      bossHpFill.style.width = `${pct}%`;
+      bossPhaseTag.textContent = `ФАЗА ${state.boss.phase}`;
+    }
+
+    if (state.boat.dashCd > 0) {
+      dashLabel.textContent = `${state.boat.dashCd.toFixed(1)}с`;
+      btnDash.classList.add('opacity-60');
+    } else {
+      dashLabel.textContent = 'РИВОК!';
+      btnDash.classList.remove('opacity-60');
+    }
+  }
+
+  function setModeUI(mode) {
+    titleOverlay.classList.toggle('hidden', mode !== 'title');
+    cutsceneOverlay.classList.toggle('hidden', mode !== 'intro');
+    pauseOverlay.classList.toggle('hidden', !state.paused);
+    endOverlay.classList.toggle('hidden', mode !== 'victory' && mode !== 'gameover');
+
+    const playing = mode === 'chase' || mode === 'transition' || mode === 'boss';
+    hudLeft.classList.toggle('hidden', !playing);
+    hudLeft.classList.toggle('flex', playing);
+    hudCenter.classList.toggle('hidden', !playing);
+    hudCenter.classList.toggle('flex', playing);
+    bottomControls.classList.toggle('hidden', !playing);
+    btnPause.classList.toggle('hidden', !playing && mode !== 'intro');
+  }
+
+  // =========================================================================
+  // GAME FLOW & RESET
+  // =========================================================================
+  function resetCommon() {
+    state.paused = false;
+    state.distance = 0;
+    state.score = 0;
+    state.kills = 0;
+    state.shake = 0;
+    state.hitStop = 0;
+    state.flashAlpha = 0;
+    state.lakeFactor = 0;
+    state.spawnTimer = 0.9;
+    state.obstacleTimer = 0.7;
+    state.pickupTimer = 7.5;
+    state.riverPikeTimer = 3.2;
+
+    state.boat = {
+      x: W / 2,
+      y: H * 0.73,
+      vx: 0,
+      vy: 0,
+      tilt: 0,
+      angle: 0,
+      hp: MAX_HP,
+      invuln: 0,
+      ammo: MAG_SIZE,
+      reloading: false,
+      reloadTimer: 0,
+      reloadDur: 0.9,
+      fireCd: 0,
+      pumpAnim: 0,
+      recoil: 0,
+      gunAngle: -Math.PI / 2,
+      oarPhase: 0,
+      dashTimer: 0,
+      dashCd: 0,
+      dashDirX: 0,
+      dashDirY: -1,
+      boostTimer: 0,
+      muzzleTimer: 0
+    };
+
+    state.bullets = [];
+    state.enemyBullets = [];
+    state.enemies = [];
+    state.obstacles = [];
+    state.pickups = [];
+    state.particles = [];
+    state.ripples = [];
+    state.shells = [];
+    state.popups = [];
+    spawnBankProps();
+
+    state.boss = {
+      active: false,
+      x: W / 2,
+      y: -120,
+      vx: 0,
+      vy: 0,
+      angle: Math.PI / 2,
+      targetX: W / 2,
+      targetY: 165,
+      hp: 420,
+      maxHp: 420,
+      phase: 1,
+      state: 'chase_swim',
+      stateT: 0,
+      attackCd: 2.5,
+      hurtFlash: 0,
+      depth: 0,
+      scale: 1,
+      jawOpen: 0,
+      tailPhase: 0,
+      warnX: W / 2,
+      warnY: H * 0.6,
+      lungeStartX: W / 2,
+      lungeStartY: 120,
+      lungeEndX: W / 2,
+      lungeEndY: H + 100,
+      waveCount: 0,
+      chaseLane: W / 2
+    };
+  }
+
+  function startIntro() {
+    SFX.init();
+    resetCommon();
+    state.fromBossShortcut = false;
+    state.mode = 'intro';
+    state.introT = 0;
+    state.introStage = 0;
+    state.boat.x = W / 2;
+    state.boat.y = H * 0.56;
+    cutsceneCaption.textContent = 'Тихий ранок на річці… Два рибалки спокійно ловлять рибу.';
+    setModeUI('intro');
+  }
+
+  function startChase() {
+    SFX.init();
+    resetCommon();
+    state.fromBossShortcut = false;
+    state.mode = 'chase';
+    state.boss.active = true;
+    state.boss.x = W / 2;
+    state.boss.y = 148;
+    state.boss.state = 'chase_swim';
+    state.boss.stateT = 0;
+    state.boss.attackCd = 2.8;
+    showBanner('ПОГОНЯ! СТРІЛЯЙ У ЩУК ТА УХИЛЯЙСЯ!', 2.4);
+    SFX.splash(true);
+    setModeUI('chase');
+    updateHUD();
+  }
+
+  function startBossDirectly() {
+    SFX.init();
+    resetCommon();
+    state.fromBossShortcut = true;
+    state.distance = RIVER_LEN;
+    state.lakeFactor = 1;
+    state.mode = 'boss';
+    state.boat.y = H * 0.76;
+    state.boss.active = true;
+    state.boss.x = W / 2;
+    state.boss.y = 170;
+    state.boss.state = 'swim';
+    state.boss.stateT = 0;
+    state.boss.attackCd = 1.6;
+    SFX.roar();
+    spawnSplash(W / 2, 170, 26, 220, '#dcf7ff', 6);
+    showBanner('ОЗЕРО! БИТВА З ГІГАНТСЬКОЮ ЩУКОЮ!', 2.6);
+    setModeUI('boss');
+    updateHUD();
+  }
+
+  function beginLakeTransition() {
+    state.mode = 'transition';
+    state.transitionT = 0;
+    state.obstacles = [];
+    state.boss.state = 'chase_swim';
+    state.boss.depth = 0.7;
+    state.boss.targetX = W / 2;
+    state.boss.targetY = 175;
+    showBanner('РІЧКА ВПАДАЄ В ОЗЕРО…', 2.4);
+    SFX.roar();
+    updateHUD();
+  }
+
+  function triggerEnd(victory) {
+    state.mode = victory ? 'victory' : 'gameover';
+    setModeUI(state.mode);
+    endScore.textContent = `${state.score}`;
+    endKills.textContent = `${state.kills}`;
+    btnRetryBoss.classList.toggle('hidden', victory || state.mode !== 'gameover');
+
+    if (victory) {
+      endEmoji.textContent = '🏆';
+      endTitle.textContent = 'ЩУКУ ПЕРЕМОЖЕНО!';
+      endTitle.className = 'text-2xl font-black text-amber-300';
+      endSubtitle.textContent = 'Два рибалки святкують! Юшка буде королівською!';
+      SFX.victory();
+    } else {
+      endEmoji.textContent = '🛶';
+      endTitle.textContent = 'ЧОВЕН ПЕРЕКИНУТО';
+      endTitle.className = 'text-2xl font-black text-rose-400';
+      endSubtitle.textContent = 'Цього разу зубата виявилася хитрішою… Спробуєш ще?';
+      SFX.gameOver();
+    }
+  }
+
+  // =========================================================================
+  // COMBAT ACTIONS
+  // =========================================================================
+  function startReload() {
+    const b = state.boat;
+    if (b.reloading || b.ammo >= MAG_SIZE) return;
+    b.reloading = true;
+    b.reloadTimer = b.boostTimer > 0 ? 0.45 : b.reloadDur;
+    SFX.reload();
+    spawnPopup(b.x, b.y - 42, 'ЗАРЯД...', '#fde68a', 13);
+  }
+
+  function triggerDash() {
+    const b = state.boat;
+    if (b.dashCd > 0 || b.dashTimer > 0) return;
+    let dx = 0, dy = 0;
+    if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
+    if (keys['ArrowRight'] || keys['KeyD']) dx += 1;
+    if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
+    if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
+    if (dx === 0 && dy === 0) {
+      if (Math.abs(b.vx) > 20 || Math.abs(b.vy) > 20) {
+        dx = b.vx;
+        dy = b.vy;
+      } else {
+        dx = 0;
+        dy = -1;
+      }
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    b.dashDirX = dx / len;
+    b.dashDirY = dy / len;
+    b.dashTimer = 0.22;
+    b.dashCd = 1.9;
+    b.invuln = Math.max(b.invuln, 0.34);
+    SFX.dash();
+    spawnSplash(b.x, b.y + 18, 14, 150, '#e0f7ff', 4.5);
+    spawnPopup(b.x, b.y - 40, 'РИВОК!', '#67e8f9', 14);
+  }
+
+  function getAutoAimAngle() {
+    const b = state.boat;
+    let best = null;
+    let bestDist = Infinity;
+
+    // Prioritize nearby attacking fish
+    for (const e of state.enemies) {
+      if (e.y < -10 || e.y > H) continue;
+      const d = Math.hypot(e.x - b.x, e.y - b.y);
+      if (d < bestDist && d < 520) {
+        bestDist = d;
+        best = { x: e.x, y: e.y };
+      }
+    }
+
+    // Or shoot the boss if visible and above water
+    if (state.boss.active && state.boss.depth < 0.45 && state.boss.y > 0 && state.boss.y < H - 40) {
+      const bd = Math.hypot(state.boss.x - b.x, state.boss.y - b.y);
+      if (!best || (state.mode === 'boss' && bestDist > 210) || bd < 260) {
+        best = { x: state.boss.x, y: state.boss.y };
+      }
+    }
+
+    if (best) {
+      return Math.atan2(best.y - (b.y - 16), best.x - b.x);
+    }
+    return -Math.PI / 2;
+  }
+
+  function fireShotgun(forceAngle = null) {
+    const b = state.boat;
+    if (b.fireCd > 0 || b.reloading) return;
+    if (b.ammo <= 0) {
+      startReload();
+      return;
+    }
+
+    const angle = forceAngle !== null ? forceAngle : b.gunAngle;
+    const isBoost = b.boostTimer > 0;
+    const pellets = isBoost ? 7 : 5;
+    const spread = isBoost ? 0.56 : 0.42;
+    const dmg = isBoost ? 11 : 9;
+    const speed = isBoost ? 690 : 620;
+
+    const muzzleX = b.x + Math.cos(angle) * 28;
+    const muzzleY = b.y - 14 + Math.sin(angle) * 28;
+
+    for (let i = 0; i < pellets; i++) {
+      const t = pellets === 1 ? 0 : (i / (pellets - 1) - 0.5);
+      const a = angle + t * spread + (Math.random() - 0.5) * 0.045;
+      state.bullets.push({
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        r: isBoost ? 5 : 4.2,
+        dmg,
+        life: 0.72,
+        boost: isBoost
+      });
+    }
+
+    // Eject spinning red shotgun shell
+    const ejAngle = angle + Math.PI / 2 + (Math.random() - 0.5) * 0.3;
+    state.shells.push({
+      x: b.x + Math.cos(angle) * 8,
+      y: b.y - 14 + Math.sin(angle) * 8,
+      vx: Math.cos(ejAngle) * (80 + Math.random() * 45),
+      vy: Math.sin(ejAngle) * (60 + Math.random() * 35) - 40,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() > 0.5 ? 1 : -1) * 14,
+      life: 0.55
+    });
+
+    // Gunsmoke puffs
+    for (let i = 0; i < 4; i++) {
+      const a = angle + (Math.random() - 0.5) * 0.7;
+      state.particles.push({
+        x: muzzleX, y: muzzleY,
+        vx: Math.cos(a) * (40 + Math.random() * 60),
+        vy: Math.sin(a) * (40 + Math.random() * 60),
+        r: 5 + Math.random() * 5,
+        color: isBoost ? '#fef08a' : 'rgba(240,245,250,0.8)',
+        life: 0, dur: 0.25 + Math.random() * 0.15, gravity: -30
+      });
+    }
+
+    b.ammo -= 1;
+    b.fireCd = isBoost ? 0.3 : 0.44;
+    b.recoil = 1;
+    b.pumpAnim = 1;
+    b.muzzleTimer = 0.085;
+    state.shake = Math.max(state.shake, isBoost ? 5.5 : 3.8);
+    SFX.shotgun(isBoost);
+
+    if (b.ammo <= 0) {
+      startReload();
+    }
+  }
+
+  function damageBoat(amount = 1, sourceText = '') {
+    const b = state.boat;
+    if (b.invuln > 0 || state.mode === 'victory' || state.mode === 'gameover') return;
+    b.hp = Math.max(0, b.hp - amount);
+    b.invuln = 1.25;
+    state.shake = Math.max(state.shake, 11);
+    state.flashAlpha = 0.38;
+    SFX.hurt();
+    spawnSplash(b.x, b.y, 18, 175, '#fca5a5', 5);
+    spawnPopup(b.x, b.y - 44, sourceText || `-${amount} ❤️`, '#fda4af', 18);
+    updateHUD();
+    if (b.hp <= 0) {
+      triggerEnd(false);
+    }
+  }
+
+  // =========================================================================
+  // SPAWNERS
+  // =========================================================================
+  function spawnEnemy(type, x = null, y = -38) {
+    const bounds = getRiverBounds(Math.max(40, y));
+    const sx = x !== null ? x : bounds.left + 38 + Math.random() * Math.max(60, bounds.right - bounds.left - 76);
+
+    if (type === 'pike') {
+      state.enemies.push({
+        type: 'pike',
+        x: sx, y, vx: 0, vy: 118 + Math.random() * 32,
+        r: 17, hp: 22, maxHp: 22,
+        phase: Math.random() * Math.PI * 2,
+        hurt: 0, score: 50,
+        angle: Math.PI / 2,
+        fireCd: 0
+      });
+    } else if (type === 'perch') {
+      state.enemies.push({
+        type: 'perch',
+        x: sx, y, vx: (Math.random() - 0.5) * 90, vy: 165 + Math.random() * 35,
+        r: 13, hp: 12, maxHp: 12,
+        phase: Math.random() * Math.PI * 2,
+        hurt: 0, score: 35,
+        angle: Math.PI / 2,
+        fireCd: 0
+      });
+    } else if (type === 'spitter') {
+      // Aggressive bream/catfish that spits water projectiles!
+      state.enemies.push({
+        type: 'spitter',
+        x: sx, y, vx: 0, vy: 95,
+        r: 19, hp: 32, maxHp: 32,
+        phase: Math.random() * Math.PI * 2,
+        hurt: 0, score: 75,
+        angle: Math.PI / 2,
+        fireCd: 1.1 + Math.random() * 0.7,
+        targetY: 160 + Math.random() * 190
+      });
+    } else if (type === 'torpedo') {
+      // Horizontal/aimed fast pike
+      const fromLeft = Math.random() < 0.5;
+      state.enemies.push({
+        type: 'torpedo',
+        x: fromLeft ? -30 : W + 30,
+        y: 260 + Math.random() * 360,
+        vx: fromLeft ? 280 : -280,
+        vy: 0,
+        r: 16, hp: 18, maxHp: 18,
+        phase: Math.random() * Math.PI * 2,
+        hurt: 0, score: 65,
+        angle: fromLeft ? 0 : Math.PI,
+        warnT: 0.75,
+        fireCd: 0
+      });
+    }
+  }
+
+  function spawnObstacle() {
+    const bounds = getRiverBounds(0);
+    const pad = 42;
+    const width = Math.max(80, bounds.right - bounds.left - pad * 2);
+    const x = bounds.left + pad + Math.random() * width;
+    const roll = Math.random();
+
+    if (roll < 0.42) {
+      state.obstacles.push({ type: 'log', x, y: -45, w: 72 + Math.random() * 36, h: 24, r: 22, rot: (Math.random() - 0.5) * 0.35, hp: 35, destructible: true });
+    } else if (roll < 0.76) {
+      state.obstacles.push({ type: 'rock', x, y: -45, w: 46, h: 42, r: 21, rot: Math.random() * Math.PI, hp: 999, destructible: false });
+    } else {
+      state.obstacles.push({ type: 'whirl', x, y: -45, w: 78, h: 78, r: 36, rot: 0, hp: 999, destructible: false });
+    }
+  }
+
+  function spawnPickup(x = null, y = -30, forceType = null) {
+    const bounds = getRiverBounds(Math.max(40, y));
+    const px = x !== null ? x : bounds.left + 48 + Math.random() * Math.max(60, bounds.right - bounds.left - 96);
+    const type = forceType || (state.boat.hp < MAX_HP && Math.random() < 0.55 ? 'heal' : 'boost');
+    state.pickups.push({ type, x: px, y, vy: 105, r: 17, bob: Math.random() * 6 });
+  }
+
+  // =========================================================================
+  // INTRO CUTSCENE LOGIC
+  // =========================================================================
+  function updateIntro(dt) {
+    state.introT += dt;
+    state.time += dt;
+    state.boat.oarPhase += dt * 0.8;
+    const t = state.introT;
+
+    // Stage 0: Peaceful fishing (0 -> 2.8s)
+    if (t < 2.8) {
+      state.boat.x = W / 2 + Math.sin(t * 1.4) * 5;
+      state.boat.y = H * 0.56 + Math.sin(t * 2.1) * 4;
+      state.boat.tilt = Math.sin(t * 1.7) * 0.03;
+      if (Math.random() < dt * 2.5) {
+        spawnRipple(W / 2 - 75, H * 0.52, 4, 24, 'rgba(255,255,255,0.4)', 1.5);
+        spawnRipple(W / 2 + 80, H * 0.50, 4, 24, 'rgba(255,255,255,0.4)', 1.5);
+      }
+      if (state.introStage < 1) {
+        state.introStage = 1;
+        cutsceneCaption.textContent = 'Тихий ранок на річці… Два рибалки спокійно ловлять рибу.';
+      }
+    }
+    // Stage 1: Shadow & bubbles beneath the boat (2.8 -> 4.3s)
+    else if (t < 4.3) {
+      state.boss.active = true;
+      state.boss.depth = 0.85;
+      const p = (t - 2.8) / 1.5;
+      state.boss.x = W / 2 - 20 + p * 25;
+      state.boss.y = H * 0.78 - p * (H * 0.22);
+      state.boss.angle = -Math.PI / 2;
+      state.boat.tilt = Math.sin(t * 12) * 0.05;
+      if (Math.random() < dt * 14) {
+        spawnRipple(state.boss.x + (Math.random() - 0.5) * 40, state.boss.y + (Math.random() - 0.5) * 30, 5, 36, 'rgba(255,255,255,0.6)', 2);
+      }
+      if (state.introStage < 2) {
+        state.introStage = 2;
+        cutsceneCaption.textContent = '— Дивись, які бульбашки! Щось здоровенне під човном…';
+        SFX.splash(false);
+      }
+    }
+    // Stage 2: Giant pike breaches, nearly capsizes boat, snaps fishing lines! (4.3 -> 6.3s)
+    else if (t < 6.3) {
+      const p = (t - 4.3) / 2.0;
+      if (state.introStage < 3) {
+        state.introStage = 3;
+        SFX.roar();
+        SFX.splash(true);
+        SFX.snap();
+        state.shake = 18;
+        state.flashAlpha = 0.45;
+        spawnSplash(W / 2, H * 0.54, 42, 260, '#e0f7ff', 6.5);
+        spawnPopup(W / 2, H * 0.42, 'ХРУСЬ! ОБІРВАЛА!', '#fde047', 22);
+        cutsceneCaption.textContent = 'БАБАХ! Величезна щука мало не перекинула човен і обірвала снасті!';
+      }
+      state.boss.depth = Math.max(0, Math.sin(p * Math.PI) * -0.2);
+      state.boss.scale = 1 + Math.sin(p * Math.PI) * 0.42;
+      state.boss.jawOpen = Math.sin(p * Math.PI);
+      state.boss.x = W / 2 + Math.sin(p * Math.PI) * 58;
+      state.boss.y = H * 0.54 - p * 310;
+      state.boss.angle = -Math.PI / 2 + Math.sin(p * Math.PI * 2) * 0.25;
+      // Almost capsized rock
+      state.boat.tilt = Math.sin(p * Math.PI * 5) * 0.48 * (1 - p * 0.5);
+      state.boat.x = W / 2 - Math.sin(p * Math.PI) * 42;
+      state.boat.y = H * 0.59 + Math.sin(p * Math.PI * 3) * 14;
+      if (Math.random() < dt * 20) {
+        spawnSplash(state.boss.x, state.boss.y + 40, 2, 110, '#e0f7ff', 4);
+      }
+    }
+    // Stage 3: Shotgun racked, oars grabbed, chase begins! (6.3 -> 8.6s)
+    else if (t < 8.6) {
+      const p = (t - 6.3) / 2.3;
+      if (state.introStage < 4) {
+        state.introStage = 4;
+        SFX.reload();
+        state.boss.scale = 1;
+        state.boss.depth = 0;
+        spawnPopup(state.boat.x, state.boat.y - 52, 'БЕРУ ПОМПУ! ⚡', '#fca5a5', 18);
+        cutsceneCaption.textContent = '— Ах ти ж зубата! Я беру помпову, ти на весла — ЗА НЕЮ!';
+      }
+      state.boat.x += (W / 2 - state.boat.x) * dt * 6;
+      state.boat.y += (H * 0.72 - state.boat.y) * dt * 6;
+      state.boat.tilt *= 0.88;
+      state.boat.oarPhase += dt * 10;
+      state.scrollY += dt * 220 * p;
+      state.boss.y = 190 - Math.sin(p * Math.PI) * 35;
+      state.boss.x = W / 2 + Math.sin(p * Math.PI * 3) * 55;
+      state.boss.angle = -Math.PI / 2 + Math.cos(p * Math.PI * 3) * 0.3;
+      if (Math.random() < dt * 10) {
+        spawnRipple(state.boat.x, state.boat.y + 26, 6, 34, 'rgba(255,255,255,0.45)', 2);
+      }
+    } else {
+      startChase();
+    }
+
+    updateParticles(dt);
+  }
+
+  // =========================================================================
+  // GAMEPLAY UPDATE
+  // =========================================================================
+  function updateGameplay(dt) {
+    state.time += dt;
+    const b = state.boat;
+
+    // Timers
+    if (state.bannerTimer > 0) {
+      state.bannerTimer -= dt;
+      if (state.bannerTimer <= 0) banner.classList.add('hidden');
+    }
+    if (b.invuln > 0) b.invuln -= dt;
+    if (b.fireCd > 0) b.fireCd -= dt;
+    if (b.pumpAnim > 0) b.pumpAnim = Math.max(0, b.pumpAnim - dt * 3.8);
+    if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - dt * 6);
+    if (b.muzzleTimer > 0) b.muzzleTimer -= dt;
+    if (b.dashCd > 0) b.dashCd = Math.max(0, b.dashCd - dt);
+    if (b.boostTimer > 0) b.boostTimer = Math.max(0, b.boostTimer - dt);
+
+    if (b.reloading) {
+      b.reloadTimer -= dt;
+      if (b.reloadTimer <= 0) {
+        b.reloading = false;
+        b.ammo = MAG_SIZE;
+        SFX.reload();
+      }
+    }
+
+    // River scroll & progression
+    const scrollSpeed = state.mode === 'chase' ? 195 : state.mode === 'transition' ? 145 : 70;
+    state.scrollY += scrollSpeed * dt;
+
+    if (state.mode === 'chase') {
+      state.distance += scrollSpeed * dt;
+      if (state.distance >= RIVER_LEN) {
+        state.distance = RIVER_LEN;
+        beginLakeTransition();
+      }
+    } else if (state.mode === 'transition') {
+      state.transitionT += dt;
+      state.lakeFactor = Math.min(1, state.transitionT / 2.8);
+      if (state.transitionT >= 2.9) {
+        state.mode = 'boss';
+        state.boss.active = true;
+        state.boss.depth = 0;
+        state.boss.state = 'swim';
+        state.boss.stateT = 0;
+        state.boss.attackCd = 1.4;
+        SFX.roar();
+        spawnSplash(state.boss.x, state.boss.y, 28, 220, '#e0f7ff', 6);
+        showBanner('БИТВА З БОСОМ: ГІГАНТСЬКА ЩУКА!', 2.6);
+      }
+    }
+
+    // Bank props scrolling
+    if (state.lakeFactor < 0.98) {
+      for (const p of state.bankProps) {
+        p.y += scrollSpeed * dt;
+      }
+      state.bankProps = state.bankProps.filter(p => p.y < H + 120);
+      let topY = Infinity;
+      for (const p of state.bankProps) if (p.y < topY) topY = p.y;
+      if (topY > -40) addBankRow(topY - 56);
+    }
+
+    // Boat movement
+    if (b.dashTimer > 0) {
+      b.dashTimer -= dt;
+      b.vx = b.dashDirX * 520;
+      b.vy = b.dashDirY * 520;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (Math.random() < 0.7) {
+        spawnRipple(b.x, b.y + 18, 6, 36, 'rgba(186,230,253,0.65)', 2.5);
+      }
+    } else if (pointer.draggingBoat) {
+      const tx = pointer.x + pointer.dragOffsetX;
+      const ty = pointer.y + pointer.dragOffsetY;
+      b.vx = (tx - b.x) * 11;
+      b.vy = (ty - b.y) * 11;
+      b.x += (tx - b.x) * Math.min(1, dt * 13);
+      b.y += (ty - b.y) * Math.min(1, dt * 13);
+    } else {
+      let mx = 0, my = 0;
+      if (keys['ArrowLeft'] || keys['KeyA']) mx -= 1;
+      if (keys['ArrowRight'] || keys['KeyD']) mx += 1;
+      if (keys['ArrowUp'] || keys['KeyW']) my -= 1;
+      if (keys['ArrowDown'] || keys['KeyS']) my += 1;
+      if (mx !== 0 && my !== 0) { mx *= 0.707; my *= 0.707; }
+      const speed = 280;
+      b.vx += (mx * speed - b.vx) * Math.min(1, dt * 12);
+      b.vy += (my * speed - b.vy) * Math.min(1, dt * 12);
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+    }
+
+    // Clamp boat inside river/lake banks
+    const bounds = getRiverBounds(b.y);
+    const boatPad = state.lakeFactor > 0.8 ? 32 : 34;
+    b.x = Math.max(Math.max(boatPad, bounds.left + boatPad), Math.min(Math.min(W - boatPad, bounds.right - boatPad), b.x));
+    const minY = state.mode === 'boss' ? 140 : 250;
+    b.y = Math.max(minY, Math.min(H - 96, b.y));
+
+    // Dynamic tilt & rowing cadence
+    const targetTilt = Math.max(-0.24, Math.min(0.24, b.vx * 0.00075));
+    b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * 10);
+    b.oarPhase += dt * (5.8 + Math.hypot(b.vx, b.vy) * 0.015);
+
+    if (Math.random() < dt * 11) {
+      spawnRipple(b.x + (Math.random() - 0.5) * 10, b.y + 30, 5, 28, 'rgba(255,255,255,0.42)', 1.8);
+    }
+
+    // Aiming & Firing
+    if (!state.isTouch && pointer.active && !pointer.draggingBoat && pointer.moved) {
+      b.gunAngle = Math.atan2(pointer.y - (b.y - 14), pointer.x - b.x);
+    } else {
+      b.gunAngle = getAutoAimAngle();
+    }
+
+    const shouldShoot = (pointer.down && !pointer.draggingBoat) || state.autoFire;
+    if (shouldShoot && (state.mode === 'chase' || state.mode === 'boss')) {
+      if (state.autoFire && !(pointer.down && !pointer.draggingBoat)) {
+        // Only auto-fire when there's actually something to shoot (keeps shotgun rhythm crisp!)
+        const hasTarget = state.enemies.some(e => e.y > -5 && e.y < H) ||
+          (state.boss.active && state.boss.depth < 0.45 && state.boss.y > 0 && state.boss.y < H - 40);
+        if (hasTarget) {
+          fireShotgun(getAutoAimAngle());
+        }
+      } else {
+        fireShotgun(b.gunAngle);
+      }
+    }
+
+    // Spawning during Level 1 River Chase
+    if (state.mode === 'chase') {
+      state.obstacleTimer -= dt;
+      if (state.obstacleTimer <= 0) {
+        spawnObstacle();
+        state.obstacleTimer = 1.15 + Math.random() * 0.75;
+      }
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        const r = Math.random();
+        if (r < 0.55) spawnEnemy('pike');
+        else if (r < 0.85) {
+          // Small perch pair
+          spawnEnemy('perch');
+          spawnEnemy('perch');
+        } else spawnEnemy('spitter');
+        state.spawnTimer = 1.45 + Math.random() * 0.9;
+      }
+      state.pickupTimer -= dt;
+      if (state.pickupTimer <= 0) {
+        spawnPickup();
+        state.pickupTimer = 8.5 + Math.random() * 4;
+      }
+    }
+
+    // Update Boss (both during chase and full lake fight)
+    if (state.boss.active) {
+      updateBoss(dt);
+    }
+
+    // Update Player Bullets
+    for (let i = state.bullets.length - 1; i >= 0; i--) {
+      const bul = state.bullets[i];
+      bul.x += bul.vx * dt;
+      bul.y += bul.vy * dt;
+      bul.life -= dt;
+      let remove = bul.life <= 0 || bul.x < -30 || bul.x > W + 30 || bul.y < -30 || bul.y > H + 30;
+
+      // Hit enemies
+      if (!remove) {
+        for (let j = state.enemies.length - 1; j >= 0; j--) {
+          const e = state.enemies[j];
+          if (Math.hypot(bul.x - e.x, bul.y - e.y) < e.r + bul.r + 3) {
+            e.hp -= bul.dmg;
+            e.hurt = 0.14;
+            remove = true;
+            SFX.hit();
+            spawnSplash(bul.x, bul.y, 4, 80, '#bae6fd', 2.8);
+            if (e.hp <= 0) {
+              state.score += e.score;
+              state.kills += 1;
+              SFX.fishDie();
+              spawnSplash(e.x, e.y, 12, 130, '#e0f7ff', 4.2);
+              spawnPopup(e.x, e.y, `+${e.score}`, '#fef08a', 14);
+              if (Math.random() < (state.mode === 'boss' ? 0.24 : 0.16)) {
+                spawnPickup(e.x, e.y);
+              }
+              state.enemies.splice(j, 1);
+            }
+            break;
+          }
+        }
+      }
+
+      // Hit destructible logs
+      if (!remove) {
+        for (let j = state.obstacles.length - 1; j >= 0; j--) {
+          const o = state.obstacles[j];
+          if (o.destructible && Math.hypot(bul.x - o.x, bul.y - o.y) < o.r + 12) {
+            o.hp -= bul.dmg;
+            remove = true;
+            spawnSplash(bul.x, bul.y, 4, 70, '#a16207', 3);
+            if (o.hp <= 0) {
+              state.score += 20;
+              spawnSplash(o.x, o.y, 12, 120, '#d97706', 4.5);
+              spawnPopup(o.x, o.y, 'ТРІСКИ! +20', '#fcd34d', 13);
+              state.obstacles.splice(j, 1);
+            }
+            break;
+          }
+        }
+      }
+
+      // Hit Boss (when above water!)
+      if (!remove && state.boss.active && state.boss.depth < 0.45 && state.mode !== 'transition') {
+        const hitR = state.boss.state === 'stunned' ? 54 : 46;
+        if (Math.hypot(bul.x - state.boss.x, bul.y - state.boss.y) < hitR * state.boss.scale) {
+          remove = true;
+          const mult = state.mode === 'chase' ? 0.35 : (state.boss.state === 'stunned' ? 1.25 : 1);
+          const actualDmg = Math.max(2, bul.dmg * mult);
+          // Don't drop boss below 68% HP during river chase so lake boss is still epic!
+          const minHp = state.mode === 'chase' ? Math.round(state.boss.maxHp * 0.68) : 0;
+          state.boss.hp = Math.max(minHp, state.boss.hp - actualDmg);
+          state.boss.hurtFlash = 0.12;
+          state.score += Math.round(actualDmg);
+          SFX.hit();
+          spawnSplash(bul.x, bul.y, 4, 95, '#fecdd3', 3);
+
+          // Check boss phase transitions
+          if (state.mode === 'boss') {
+            const pct = state.boss.hp / state.boss.maxHp;
+            if (state.boss.phase === 1 && pct <= 0.66) {
+              state.boss.phase = 2;
+              state.hitStop = 0.08;
+              state.shake = 14;
+              SFX.roar();
+              showBanner('ФАЗА 2: ЩУКА ЛЮТУЄ! БІЛЬШЕ РИБ!', 2.2);
+              spawnPopup(state.boss.x, state.boss.y - 35, 'ЛЮТЬ!', '#fb923c', 22);
+            } else if (state.boss.phase === 2 && pct <= 0.33) {
+              state.boss.phase = 3;
+              state.hitStop = 0.1;
+              state.shake = 18;
+              SFX.roar();
+              showBanner('ФАЗА 3: ОСТАННІЙ ШАЛЕНИЙ БІЙ!', 2.4);
+              spawnPopup(state.boss.x, state.boss.y - 35, 'ШАЛЕНСТВО!', '#f43f5e', 24);
+            } else if (state.boss.hp <= 0) {
+              state.score += 1000;
+              state.boss.active = false;
+              state.enemies = [];
+              state.enemyBullets = [];
+              spawnSplash(state.boss.x, state.boss.y, 55, 290, '#e0f7ff', 7);
+              spawnSplash(state.boss.x, state.boss.y, 26, 200, '#fde047', 5);
+              triggerEnd(true);
+              return;
+            }
+          }
+        }
+      }
+
+      if (remove) state.bullets.splice(i, 1);
+    }
+
+    // Update Enemy Projectiles (waves, debris, spit balls)
+    for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+      const eb = state.enemyBullets[i];
+      eb.x += eb.vx * dt;
+      eb.y += eb.vy * dt;
+      if (eb.rotSpeed) eb.rot = (eb.rot || 0) + eb.rotSpeed * dt;
+      eb.life -= dt;
+      if (eb.life <= 0 || eb.x < -60 || eb.x > W + 60 || eb.y < -60 || eb.y > H + 60) {
+        state.enemyBullets.splice(i, 1);
+        continue;
+      }
+      if (Math.hypot(eb.x - b.x, eb.y - b.y) < eb.r + 16) {
+        damageBoat(1, eb.type === 'wave' ? 'ХВИЛЯ!' : eb.type === 'log' ? 'КОРЧ!' : 'ПЛЮВОК!');
+        state.enemyBullets.splice(i, 1);
+      }
+    }
+
+    // Update Enemies
+    for (let i = state.enemies.length - 1; i >= 0; i--) {
+      const e = state.enemies[i];
+      e.phase += dt * 7;
+      if (e.hurt > 0) e.hurt -= dt;
+
+      if (e.type === 'pike') {
+        const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
+        const speed = state.mode === 'boss' ? 132 : 122;
+        e.vx += (Math.cos(toBoat) * speed - e.vx) * Math.min(1, dt * 3.2);
+        e.vy += (Math.sin(toBoat) * speed - e.vy) * Math.min(1, dt * 2.5);
+        if (state.mode === 'chase') e.vy = Math.max(e.vy, 95);
+        e.x += e.vx * dt + Math.sin(e.phase) * 38 * dt;
+        e.y += e.vy * dt;
+        e.angle = Math.atan2(e.vy, e.vx);
+      } else if (e.type === 'perch') {
+        const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
+        e.vx += (Math.cos(toBoat) * 168 - e.vx) * Math.min(1, dt * 2.4);
+        e.vy += (Math.sin(toBoat) * 168 - e.vy) * Math.min(1, dt * 2.2);
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.angle = Math.atan2(e.vy, e.vx);
+      } else if (e.type === 'spitter') {
+        const dist = Math.hypot(b.x - e.x, b.y - e.y);
+        if (e.y < e.targetY) {
+          e.y += e.vy * dt;
+        } else {
+          e.x += Math.sin(e.phase * 0.45) * 65 * dt;
+          if (state.mode === 'chase') e.y += 28 * dt;
+        }
+        e.angle = Math.atan2(b.y - e.y, b.x - e.x);
+        e.fireCd -= dt;
+        if (e.fireCd <= 0 && dist < 560 && e.y > 40 && e.y < H - 100) {
+          const a = Math.atan2(b.y - e.y, b.x - e.x);
+          state.enemyBullets.push({
+            type: 'spit',
+            x: e.x + Math.cos(a) * 16,
+            y: e.y + Math.sin(a) * 16,
+            vx: Math.cos(a) * 230,
+            vy: Math.sin(a) * 230,
+            r: 8,
+            life: 3.5
+          });
+          spawnRipple(e.x, e.y, 4, 22, 'rgba(134,239,172,0.7)', 2);
+          e.fireCd = state.mode === 'boss' ? 2.1 : 2.5;
+        }
+      } else if (e.type === 'torpedo') {
+        if (e.warnT > 0) {
+          e.warnT -= dt;
+        } else {
+          e.x += e.vx * dt;
+          if (Math.random() < 0.4) spawnRipple(e.x, e.y, 3, 18, 'rgba(255,255,255,0.45)', 1.5);
+        }
+      }
+
+      // Collide with boat
+      if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + 18) {
+        damageBoat(1, 'УКУС!');
+        spawnSplash(e.x, e.y, 12, 130, '#e0f7ff', 4);
+        state.enemies.splice(i, 1);
+        continue;
+      }
+
+      if (e.y > H + 80 || e.y < -120 || e.x < -120 || e.x > W + 120) {
+        state.enemies.splice(i, 1);
+      }
+    }
+
+    // Update River Obstacles
+    for (let i = state.obstacles.length - 1; i >= 0; i--) {
+      const o = state.obstacles[i];
+      o.y += scrollSpeed * dt;
+      if (o.type === 'whirl') o.rot += dt * 4.5;
+
+      const dist = Math.hypot(o.x - b.x, o.y - b.y);
+      if (o.type === 'whirl') {
+        if (dist < o.r + 48) {
+          const pull = (1 - dist / (o.r + 48)) * 185 * dt;
+          const a = Math.atan2(o.y - b.y, o.x - b.x);
+          b.x += Math.cos(a) * pull;
+          b.y += Math.sin(a) * pull;
+        }
+      } else if (dist < o.r + 16) {
+        damageBoat(1, o.type === 'rock' ? 'КАМІНЬ!' : 'КОЛОДА!');
+        // Gently push boat away
+        const a = Math.atan2(b.y - o.y, b.x - o.x);
+        b.x += Math.cos(a) * 24;
+        b.y += Math.sin(a) * 14;
+      }
+
+      if (o.y > H + 90) state.obstacles.splice(i, 1);
+    }
+
+    // Update Pickups
+    for (let i = state.pickups.length - 1; i >= 0; i--) {
+      const p = state.pickups[i];
+      p.y += (state.mode === 'boss' ? 55 : p.vy) * dt;
+      p.bob += dt * 5;
+      if (Math.hypot(p.x - b.x, p.y - b.y) < p.r + 24) {
+        SFX.pickup();
+        if (p.type === 'heal') {
+          if (b.hp < MAX_HP) b.hp += 1;
+          else state.score += 100;
+          spawnPopup(p.x, p.y, '+1 ЖИТТЯ ❤️', '#86efac', 16);
+        } else {
+          b.boostTimer = 7.0;
+          b.ammo = MAG_SIZE;
+          b.reloading = false;
+          spawnPopup(p.x, p.y, 'СУПЕР-ЗАЛП! 🔥', '#fde047', 16);
+        }
+        state.pickups.splice(i, 1);
+        continue;
+      }
+      if (p.y > H + 60) state.pickups.splice(i, 1);
+    }
+
+    updateParticles(dt);
+    updateHUD();
+  }
+
+  // =========================================================================
+  // GIANT PIKE BOSS AI (Level 1 Chase Attacks + Full Lake Boss Fight)
+  // =========================================================================
+  function updateBoss(dt) {
+    const boss = state.boss;
+    const b = state.boat;
+    boss.tailPhase += dt * (8 + boss.phase * 1.6);
+    if (boss.hurtFlash > 0) boss.hurtFlash -= dt;
+    boss.stateT += dt;
+
+    // Gentle boat bump damage if boss is on surface
+    if (boss.depth < 0.35 && Math.hypot(boss.x - b.x, boss.y - b.y) < 42 * boss.scale) {
+      damageBoat(1, 'ТАРАН ЩУКИ!');
+    }
+
+    // ------- CHASE MODE (Swimming ahead in the river & attacking!) -------
+    if (state.mode === 'chase') {
+      if (boss.state === 'chase_swim') {
+        boss.depth += (0 - boss.depth) * Math.min(1, dt * 4);
+        boss.jawOpen = Math.max(0, boss.jawOpen - dt * 3);
+        const tx = W / 2 + Math.sin(state.time * 1.25) * 110;
+        const ty = 148 + Math.sin(state.time * 2.1) * 20;
+        boss.x += (tx - boss.x) * Math.min(1, dt * 3.5);
+        boss.y += (ty - boss.y) * Math.min(1, dt * 3.5);
+        boss.angle = -Math.PI / 2 + Math.cos(state.time * 1.25) * 0.28;
+
+        boss.attackCd -= dt;
+        if (boss.attackCd <= 0) {
+          const r = Math.random();
+          if (r < 0.42) {
+            boss.state = 'chase_wave';
+            boss.stateT = 0;
+            boss.jawOpen = 0.8;
+            SFX.splash(true);
+            spawnSplash(boss.x, boss.y + 36, 18, 140, '#e0f7ff', 5);
+            // Send 3 waves with navigable gaps
+            const angles = [-0.28, 0, 0.28];
+            angles.forEach(a => {
+              state.enemyBullets.push({
+                type: 'wave',
+                x: boss.x, y: boss.y + 34,
+                vx: Math.sin(a) * 210, vy: Math.cos(a) * 230,
+                r: 16, life: 4.5
+              });
+            });
+            spawnPopup(boss.x, boss.y - 38, 'ХВИЛЯ!', '#bae6fd', 16);
+          } else if (r < 0.76) {
+            boss.state = 'chase_debris';
+            boss.stateT = 0;
+            SFX.splash(false);
+            for (let i = -1; i <= 1; i++) {
+              state.enemyBullets.push({
+                type: 'log',
+                x: boss.x + i * 32, y: boss.y + 30,
+                vx: i * 55 + (Math.random() - 0.5) * 35,
+                vy: 215 + Math.random() * 45,
+                r: 14, rot: Math.random() * 3, rotSpeed: (Math.random() - 0.5) * 6,
+                life: 4.5
+              });
+            }
+            spawnPopup(boss.x, boss.y - 38, 'КОРЧІ!', '#fde68a', 15);
+          } else {
+            boss.state = 'chase_lunge_warn';
+            boss.stateT = 0;
+            boss.chaseLane = b.x;
+            boss.depth = 0.55;
+            spawnPopup(boss.x, boss.y - 38, 'ОБЕРЕЖНО!', '#fda4af', 16);
+          }
+          boss.attackCd = 2.7 + Math.random() * 1.1;
+        }
+      } else if (boss.state === 'chase_wave' || boss.state === 'chase_debris') {
+        if (boss.stateT > 0.7) {
+          boss.state = 'chase_swim';
+          boss.stateT = 0;
+        }
+      } else if (boss.state === 'chase_lunge_warn') {
+        boss.x += (boss.chaseLane - boss.x) * Math.min(1, dt * 6);
+        boss.angle = Math.PI / 2;
+        if (boss.stateT > 0.85) {
+          boss.state = 'chase_lunge';
+          boss.stateT = 0;
+          boss.depth = 0;
+          SFX.roar();
+          spawnSplash(boss.x, boss.y, 18, 170, '#e0f7ff', 5);
+        }
+      } else if (boss.state === 'chase_lunge') {
+        boss.y += 520 * dt;
+        boss.jawOpen = 1;
+        boss.angle = Math.PI / 2;
+        if (Math.random() < 0.7) spawnSplash(boss.x, boss.y + 20, 2, 90, '#e0f7ff', 3.5);
+        if (boss.y > H + 110) {
+          boss.y = -90;
+          boss.state = 'chase_swim';
+          boss.stateT = 0;
+          boss.depth = 0;
+        }
+      }
+      return;
+    }
+
+    // ------- TRANSITION TO LAKE -------
+    if (state.mode === 'transition') {
+      boss.x += (W / 2 - boss.x) * Math.min(1, dt * 2.5);
+      boss.y += (170 - boss.y) * Math.min(1, dt * 2.5);
+      boss.depth = Math.max(0.25, boss.depth - dt * 0.25);
+      boss.angle = Math.PI / 2;
+      return;
+    }
+
+    // ------- FULL LAKE BOSS FIGHT (3 PHASES!) -------
+    const pSpeed = 1 + (boss.phase - 1) * 0.22;
+
+    if (boss.state === 'swim') {
+      boss.depth += (0 - boss.depth) * Math.min(1, dt * 4);
+      boss.scale += (1 - boss.scale) * Math.min(1, dt * 5);
+      boss.jawOpen = Math.max(0, boss.jawOpen - dt * 3);
+
+      const tx = W / 2 + Math.sin(state.time * 1.15 * pSpeed) * 145;
+      const ty = 165 + Math.sin(state.time * 2.0) * 32;
+      boss.x += (tx - boss.x) * Math.min(1, dt * 3.8);
+      boss.y += (ty - boss.y) * Math.min(1, dt * 3.8);
+      boss.angle = Math.atan2(b.y - boss.y, b.x - boss.x);
+
+      boss.attackCd -= dt;
+      if (boss.attackCd <= 0) {
+        // Choose next boss attack pattern
+        const roll = Math.random();
+        if (roll < 0.28) {
+          // 1. DIVE & BREACH AMBUSH
+          boss.state = 'dive';
+          boss.stateT = 0;
+          SFX.splash(true);
+          spawnSplash(boss.x, boss.y, 24, 180, '#bae6fd', 5.5);
+          spawnPopup(boss.x, boss.y - 38, 'ПІРНАЄ!', '#7dd3fc', 17);
+        } else if (roll < 0.54) {
+          // 2. RADIAL TAIL WAVE SPRAY
+          boss.state = 'wave';
+          boss.stateT = 0;
+          boss.waveCount = 0;
+          spawnPopup(boss.x, boss.y - 38, 'ХВИЛІ!', '#bae6fd', 17);
+        } else if (roll < 0.78) {
+          // 3. HIGH-SPEED RAM CHARGE
+          boss.state = 'lunge_warn';
+          boss.stateT = 0;
+          boss.lungeStartX = boss.x;
+          boss.lungeStartY = boss.y;
+          boss.warnX = b.x;
+          boss.warnY = b.y;
+          const a = Math.atan2(b.y - boss.y, b.x - boss.x);
+          boss.lungeEndX = boss.x + Math.cos(a) * 920;
+          boss.lungeEndY = boss.y + Math.sin(a) * 920;
+          boss.angle = a;
+          spawnPopup(boss.x, boss.y - 38, 'ТАРАН!', '#fda4af', 18);
+        } else {
+          // 4. SUMMON ATTACKING FISH
+          boss.state = 'summon';
+          boss.stateT = 0;
+          SFX.roar();
+          spawnRipple(boss.x, boss.y, 12, 130, 'rgba(251,191,36,0.85)', 4);
+          spawnPopup(boss.x, boss.y - 42, 'ДО МЕНЕ, ЗГРАЯ!', '#fde047', 17);
+        }
+        boss.attackCd = Math.max(1.35, 2.5 - (boss.phase - 1) * 0.42);
+      }
+    }
+    else if (boss.state === 'dive') {
+      boss.depth = Math.min(1, boss.depth + dt * 2.2);
+      if (Math.random() < dt * 16) {
+        spawnRipple(boss.x + (Math.random() - 0.5) * 30, boss.y + (Math.random() - 0.5) * 30, 5, 36, 'rgba(255,255,255,0.55)', 2);
+      }
+      if (boss.stateT >= 0.65) {
+        boss.state = 'ambush_track';
+        boss.stateT = 0;
+      }
+    }
+    else if (boss.state === 'ambush_track') {
+      // Shadow tracks smoothly underneath the boat
+      boss.x += (b.x - boss.x) * Math.min(1, dt * 3.8 * pSpeed);
+      boss.y += (b.y - boss.y) * Math.min(1, dt * 3.8 * pSpeed);
+      boss.warnX = boss.x;
+      boss.warnY = boss.y;
+      if (Math.random() < dt * 12) {
+        spawnRipple(boss.x, boss.y, 6, 30, 'rgba(248,113,113,0.55)', 2);
+      }
+      if (boss.stateT >= (boss.phase === 3 ? 1.15 : 1.5)) {
+        boss.state = 'ambush_lock';
+        boss.stateT = 0;
+      }
+    }
+    else if (boss.state === 'ambush_lock') {
+      // Brief pause so player can dodge or dash!
+      if (boss.stateT >= 0.62) {
+        boss.state = 'breach';
+        boss.stateT = 0;
+        boss.depth = 0;
+        boss.scale = 1.42;
+        boss.jawOpen = 1;
+        state.shake = 16;
+        SFX.roar();
+        SFX.splash(true);
+        spawnSplash(boss.warnX, boss.warnY, 34, 240, '#e0f7ff', 6.5);
+        spawnRipple(boss.warnX, boss.warnY, 15, 118, 'rgba(255,255,255,0.9)', 5);
+        if (Math.hypot(b.x - boss.warnX, b.y - boss.warnY) < 72) {
+          damageBoat(1, 'СТРИБОК З-ПІД ВОДИ!');
+        }
+        // Phase 2/3 breach also flings water waves radially
+        if (boss.phase >= 2) {
+          const cnt = boss.phase === 3 ? 8 : 6;
+          for (let i = 0; i < cnt; i++) {
+            const a = (i / cnt) * Math.PI * 2;
+            state.enemyBullets.push({
+              type: 'wave',
+              x: boss.warnX, y: boss.warnY,
+              vx: Math.cos(a) * 195, vy: Math.sin(a) * 195,
+              r: 13, life: 3.5
+            });
+          }
+        }
+      }
+    }
+    else if (boss.state === 'breach') {
+      boss.scale = 1 + Math.max(0, 0.42 * (1 - boss.stateT / 0.55));
+      if (boss.stateT >= 0.55) {
+        boss.state = 'stunned';
+        boss.stateT = 0;
+        boss.scale = 1;
+        spawnPopup(boss.x, boss.y - 40, 'ВІДКРИТА! СТРІЛЯЙ!', '#86efac', 15);
+      }
+    }
+    else if (boss.state === 'stunned') {
+      // Great window to punish the giant pike with the pump shotgun!
+      boss.jawOpen = 0.25 + Math.sin(boss.stateT * 12) * 0.1;
+      boss.angle += dt * 0.5;
+      if (boss.stateT >= 1.45) {
+        boss.state = 'swim';
+        boss.stateT = 0;
+      }
+    }
+    else if (boss.state === 'wave') {
+      const interval = boss.phase === 3 ? 0.34 : 0.46;
+      const maxWaves = boss.phase === 1 ? 2 : 3;
+      if (boss.stateT >= boss.waveCount * interval && boss.waveCount < maxWaves) {
+        boss.waveCount += 1;
+        const baseA = Math.atan2(b.y - boss.y, b.x - boss.x);
+        const count = boss.phase === 1 ? 5 : (boss.phase === 2 ? 7 : 8);
+        const spread = boss.phase === 1 ? 1.15 : 1.5;
+        for (let i = 0; i < count; i++) {
+          const a = baseA + (i / (count - 1) - 0.5) * spread;
+          state.enemyBullets.push({
+            type: 'wave',
+            x: boss.x + Math.cos(a) * 34,
+            y: boss.y + Math.sin(a) * 34,
+            vx: Math.cos(a) * (205 + boss.phase * 18),
+            vy: Math.sin(a) * (205 + boss.phase * 18),
+            r: 14,
+            life: 4.0
+          });
+        }
+        SFX.splash(false);
+        spawnSplash(boss.x, boss.y, 12, 130, '#e0f7ff', 4);
+      }
+      if (boss.waveCount >= maxWaves && boss.stateT >= maxWaves * interval + 0.5) {
+        boss.state = 'swim';
+        boss.stateT = 0;
+      }
+    }
+    else if (boss.state === 'lunge_warn') {
+      boss.jawOpen = 0.85;
+      // Track player slightly during first half
+      if (boss.stateT < 0.35) {
+        const a = Math.atan2(b.y - boss.y, b.x - boss.x);
+        boss.lungeEndX = boss.x + Math.cos(a) * 920;
+        boss.lungeEndY = boss.y + Math.sin(a) * 920;
+        boss.angle = a;
+      }
+      if (boss.stateT >= (boss.phase === 3 ? 0.65 : 0.82)) {
+        boss.state = 'lunge';
+        boss.stateT = 0;
+        SFX.roar();
+        spawnSplash(boss.x, boss.y, 20, 175, '#e0f7ff', 5);
+      }
+    }
+    else if (boss.state === 'lunge') {
+      const spd = 520 + boss.phase * 55;
+      boss.x += Math.cos(boss.angle) * spd * dt;
+      boss.y += Math.sin(boss.angle) * spd * dt;
+      if (Math.random() < 0.7) spawnSplash(boss.x, boss.y, 2, 110, '#e0f7ff', 3.5);
+      if (boss.x < -120 || boss.x > W + 120 || boss.y < -120 || boss.y > H + 120) {
+        // Re-enter cleanly from top
+        boss.x = W / 2 + (Math.random() - 0.5) * 180;
+        boss.y = -70;
+        boss.state = 'swim';
+        boss.stateT = 0;
+      }
+    }
+    else if (boss.state === 'summon') {
+      if (boss.stateT > 0.25 && boss.stateT < 0.35) {
+        boss.stateT = 0.36; // ensure once
+        if (boss.phase === 1) {
+          spawnEnemy('pike', 100, -30);
+          spawnEnemy('pike', W - 100, -30);
+          spawnEnemy('spitter', W / 2, -40);
+        } else if (boss.phase === 2) {
+          spawnEnemy('perch', 80, -30);
+          spawnEnemy('perch', W - 80, -30);
+          spawnEnemy('spitter', 140, -40);
+          spawnEnemy('torpedo');
+        } else {
+          spawnEnemy('pike', 90, -30);
+          spawnEnemy('pike', W - 90, -30);
+          spawnEnemy('spitter', W / 2, -40);
+          spawnEnemy('torpedo');
+          spawnEnemy('torpedo');
+        }
+      }
+      if (boss.stateT >= 1.1) {
+        boss.state = 'swim';
+        boss.stateT = 0;
+      }
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life += dt;
+      p.vy += (p.gravity || 0) * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.life >= p.dur) state.particles.splice(i, 1);
+    }
+    for (let i = state.ripples.length - 1; i >= 0; i--) {
+      const r = state.ripples[i];
+      r.life += dt;
+      if (r.life >= r.dur) state.ripples.splice(i, 1);
+    }
+    for (let i = state.shells.length - 1; i >= 0; i--) {
+      const s = state.shells[i];
+      s.life -= dt;
+      s.vy += 260 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.rot += s.vrot * dt;
+      if (s.life <= 0) state.shells.splice(i, 1);
+    }
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const pop = state.popups[i];
+      pop.life -= dt;
+      pop.y += pop.vy * dt;
+      pop.vy *= 0.94;
+      if (pop.life <= 0) state.popups.splice(i, 1);
+    }
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 32);
+    if (state.flashAlpha > 0) state.flashAlpha = Math.max(0, state.flashAlpha - dt * 1.4);
+  }
+
+  // =========================================================================
+  // RENDERING
+  // =========================================================================
+  function drawWaterAndBanks() {
+    // Base water gradient (changes slightly richer/deeper at the lake!)
+    const lf = state.lakeFactor;
+    const waterGrad = ctx.createLinearGradient(0, 0, 0, H);
+    if (lf < 0.5) {
+      waterGrad.addColorStop(0, '#0f6c78');
+      waterGrad.addColorStop(0.5, '#0e5a6b');
+      waterGrad.addColorStop(1, '#0b4454');
+    } else {
+      waterGrad.addColorStop(0, '#0a4859');
+      waterGrad.addColorStop(0.5, '#093e52');
+      waterGrad.addColorStop(1, '#072f40');
+    }
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle sunlit shimmer streaks flowing downward
+    ctx.save();
+    ctx.strokeStyle = 'rgba(186, 238, 255, 0.14)';
+    ctx.lineWidth = 2.5;
+    const streakOff = (state.scrollY * 1.15) % 90;
+    for (let i = 0; i < 14; i++) {
+      const sx = ((i * 73) % (W - 40)) + 20 + Math.sin(state.time * 1.6 + i) * 14;
+      const sy = ((i * 97 + streakOff) % (H + 90)) - 45;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + Math.sin(state.time * 2 + i) * 8, sy + 20, sx, sy + 38);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Lake subtle concentric depth rings in boss mode
+    if (lf > 0.25) {
+      ctx.save();
+      ctx.globalAlpha = lf * 0.16;
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(W / 2, H * 0.48, 200, 320, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(W / 2, H * 0.48, 125, 210, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // River banks (fade away cleanly when opening into the lake)
+    if (lf < 0.99) {
+      ctx.save();
+      // Left bank
+      ctx.beginPath();
+      ctx.moveTo(-60, 0);
+      for (let y = 0; y <= H + 20; y += 26) {
+        ctx.lineTo(getRiverBounds(y).left, y);
+      }
+      ctx.lineTo(-60, H + 20);
+      ctx.closePath();
+      ctx.fillStyle = '#3b7a3d';
+      ctx.fill();
+      ctx.lineWidth = 9;
+      ctx.strokeStyle = '#b99c6b'; // sandy edge
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)'; // bank foam
+      ctx.stroke();
+
+      // Right bank
+      ctx.beginPath();
+      ctx.moveTo(W + 60, 0);
+      for (let y = 0; y <= H + 20; y += 26) {
+        ctx.lineTo(getRiverBounds(y).right, y);
+      }
+      ctx.lineTo(W + 60, H + 20);
+      ctx.closePath();
+      ctx.fillStyle = '#3b7a3d';
+      ctx.fill();
+      ctx.lineWidth = 9;
+      ctx.strokeStyle = '#b99c6b';
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.stroke();
+
+      // Bank trees, reeds & rocks
+      for (const p of state.bankProps) {
+        const b = getRiverBounds(p.y);
+        const px = p.side === 'left' ? b.left - p.inset : b.right + p.inset;
+        if (px < -70 || px > W + 70) continue;
+        ctx.save();
+        ctx.translate(px, p.y);
+        ctx.scale(p.scale, p.scale);
+        if (p.type === 'pine' || p.type === 'willow') {
+          ctx.fillStyle = 'rgba(0,0,0,0.22)';
+          ctx.beginPath();
+          ctx.ellipse(4, 6, 19, 15, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = p.type === 'pine' ? '#1f5e2c' : '#4a8f3e';
+          ctx.beginPath();
+          ctx.arc(0, 0, 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = p.type === 'pine' ? '#2e7d3b' : '#65a34e';
+          ctx.beginPath();
+          ctx.arc(-4, -5, 11, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.type === 'bush') {
+          ctx.fillStyle = '#4d8b31';
+          ctx.beginPath();
+          ctx.arc(-5, 0, 9, 0, Math.PI * 2);
+          ctx.arc(6, 2, 10, 0, Math.PI * 2);
+          ctx.arc(0, -6, 9, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.type === 'reed') {
+          ctx.strokeStyle = '#a3e635';
+          ctx.lineWidth = 2;
+          for (let k = -1; k <= 1; k++) {
+            ctx.beginPath();
+            ctx.moveTo(k * 4, 8);
+            ctx.lineTo(k * 6 + Math.sin(state.time * 3 + p.seed) * 2, -10);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#78350f';
+          ctx.beginPath();
+          ctx.ellipse(Math.sin(state.time * 3 + p.seed) * 2, -8, 2.5, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.type === 'rock') {
+          ctx.fillStyle = '#64748b';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 11, 8, p.seed, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#94a3b8';
+          ctx.beginPath();
+          ctx.ellipse(-2, -2, 5, 3, p.seed, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawObstacles() {
+    for (const o of state.obstacles) {
+      ctx.save();
+      ctx.translate(o.x, o.y);
+      if (o.type === 'whirl') {
+        ctx.rotate(o.rot);
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+        ctx.lineWidth = 3;
+        for (let arm = 0; arm < 3; arm++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 12 + arm * 9, arm * 1.4, arm * 1.4 + 2.3);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(4, 30, 42, 0.55)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (o.type === 'rock') {
+        // White water foam around boulder
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 27 + Math.sin(state.time * 6 + o.x) * 2, 23, o.rot, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#475569';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 23, 19, o.rot, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.ellipse(-4, -4, 14, 10, o.rot, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.ellipse(-7, -7, 6, 4, o.rot, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Floating log (destructible!)
+        ctx.rotate(o.rot);
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(-o.w / 2 - 4, -o.h / 2 - 3, o.w + 8, o.h + 6, 12);
+        ctx.stroke();
+        ctx.fillStyle = '#6b3e1f';
+        ctx.beginPath();
+        ctx.roundRect(-o.w / 2, -o.h / 2, o.w, o.h, 10);
+        ctx.fill();
+        ctx.fillStyle = '#8d5524';
+        ctx.fillRect(-o.w / 2 + 8, -o.h / 2 + 4, o.w - 16, 6);
+        ctx.fillStyle = '#d4a373';
+        ctx.beginPath();
+        ctx.ellipse(-o.w / 2 + 5, 0, 4, o.h / 2 - 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawPickups() {
+    for (const p of state.pickups) {
+      ctx.save();
+      ctx.translate(p.x, p.y + Math.sin(p.bob) * 4);
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 21 + Math.sin(p.bob * 1.3) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = p.type === 'heal' ? '#16a34a' : '#d97706';
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-15, -15, 30, 30, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.type === 'heal' ? '+' : '⚡', 0, 1);
+      ctx.restore();
+    }
+  }
+
+  function drawFish(e) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+
+    // Torpedo warning laser before dashing
+    if (e.type === 'torpedo' && e.warnT > 0) {
+      ctx.restore();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.8)';
+      ctx.setLineDash([10, 8]);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, e.y);
+      ctx.lineTo(W, e.y);
+      ctx.stroke();
+      ctx.fillStyle = '#f87171';
+      ctx.font = '900 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', e.x < 0 ? 22 : W - 22, e.y + 7);
+      ctx.restore();
+      return;
+    }
+
+    ctx.rotate(e.angle);
+    const wag = Math.sin(e.phase) * 0.25;
+    const flash = e.hurt > 0;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(2, 5, e.r * 1.25, e.r * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tail
+    ctx.save();
+    ctx.translate(-e.r * 0.9, 0);
+    ctx.rotate(wag);
+    ctx.fillStyle = flash ? '#fff' : (e.type === 'perch' ? '#b45309' : e.type === 'spitter' ? '#4d7c0f' : '#2d5a27');
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-13, -9);
+    ctx.lineTo(-8, 0);
+    ctx.lineTo(-13, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Body
+    if (e.type === 'pike' || e.type === 'torpedo') {
+      ctx.fillStyle = flash ? '#ffffff' : (e.type === 'torpedo' ? '#9f1239' : '#3f7036');
+      ctx.beginPath();
+      ctx.ellipse(0, 0, e.r * 1.35, e.r * 0.54, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Stripes
+      if (!flash) {
+        ctx.fillStyle = e.type === 'torpedo' ? '#fda4af' : '#a3c962';
+        for (let sx = -10; sx <= 6; sx += 7) {
+          ctx.fillRect(sx, -e.r * 0.35, 3, e.r * 0.7);
+        }
+      }
+      // Snout & eye
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(e.r * 0.85, -3, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(e.r * 0.92, -3, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.type === 'perch') {
+      ctx.fillStyle = flash ? '#ffffff' : '#65a30d';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, e.r * 1.05, e.r * 0.68, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (!flash) {
+        ctx.strokeStyle = '#1a2e05';
+        ctx.lineWidth = 2.5;
+        for (let sx = -6; sx <= 4; sx += 5) {
+          ctx.beginPath();
+          ctx.moveTo(sx, -7);
+          ctx.lineTo(sx, 7);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.arc(e.r * 0.55, -2.5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Spitter fish (chubby dark catfish/bream)
+      ctx.fillStyle = flash ? '#ffffff' : '#334155';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, e.r * 1.15, e.r * 0.78, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (!flash) {
+        ctx.fillStyle = '#a3e635';
+        ctx.beginPath();
+        ctx.arc(e.r * 0.65, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(e.r * 0.55, -6, 3, 0, Math.PI * 2);
+      ctx.arc(e.r * 0.55, 6, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawBossTelegraphs() {
+    const boss = state.boss;
+    if (!boss.active) return;
+
+    // Chase lane lunge warning
+    if (boss.state === 'chase_lunge_warn') {
+      ctx.save();
+      ctx.fillStyle = `rgba(244, 63, 94, ${0.18 + Math.sin(state.time * 24) * 0.1})`;
+      ctx.fillRect(boss.chaseLane - 34, 0, 68, H);
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.9)';
+      ctx.setLineDash([14, 10]);
+      ctx.lineWidth = 3;
+      ctx.strokeRect(boss.chaseLane - 34, 0, 68, H);
+      ctx.fillStyle = '#fecdd3';
+      ctx.font = '900 22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('! ТАРАН !', boss.chaseLane, 270);
+      ctx.restore();
+    }
+
+    // Lake lunge laser telegraph
+    if (boss.state === 'lunge_warn') {
+      ctx.save();
+      ctx.strokeStyle = `rgba(244, 63, 94, ${0.45 + Math.sin(state.time * 28) * 0.25})`;
+      ctx.lineWidth = 42;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(boss.x, boss.y);
+      ctx.lineTo(boss.lungeEndX, boss.lungeEndY);
+      ctx.stroke();
+      ctx.strokeStyle = '#fef08a';
+      ctx.setLineDash([16, 12]);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(boss.x, boss.y);
+      ctx.lineTo(boss.lungeEndX, boss.lungeEndY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Ambush underwater ring telegraph
+    if (boss.state === 'ambush_track' || boss.state === 'ambush_lock') {
+      const locked = boss.state === 'ambush_lock';
+      ctx.save();
+      ctx.translate(boss.warnX, boss.warnY);
+      const pulse = Math.sin(state.time * (locked ? 32 : 12)) * 5;
+      ctx.strokeStyle = locked ? '#fb7185' : 'rgba(251, 191, 36, 0.85)';
+      ctx.fillStyle = locked ? 'rgba(244, 63, 94, 0.26)' : 'rgba(251, 191, 36, 0.12)';
+      ctx.lineWidth = locked ? 5 : 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 62 + pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = '900 28px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(locked ? '!' : '?', 0, 2);
+      ctx.restore();
+    }
+  }
+
+  function drawBoss() {
+    const boss = state.boss;
+    if (!boss.active) return;
+
+    ctx.save();
+    ctx.translate(boss.x, boss.y);
+    ctx.rotate(boss.angle);
+    const sc = boss.scale * (1 - boss.depth * 0.25);
+    ctx.scale(sc, sc);
+
+    // Underwater silhouette vs full surface giant pike
+    const alpha = Math.max(0.28, 1 - boss.depth * 0.72);
+    ctx.globalAlpha = alpha;
+    const flash = boss.hurtFlash > 0;
+    const dark = boss.depth > 0.45;
+    const wag = Math.sin(boss.tailPhase) * 0.34;
+
+    // Wake shadow
+    if (!dark) {
+      ctx.fillStyle = 'rgba(0, 15, 25, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(-6, 10, 68, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Articulated tail segment
+    ctx.save();
+    ctx.translate(-46, 0);
+    ctx.rotate(wag);
+    ctx.fillStyle = flash ? '#fff' : (dark ? '#05222c' : '#1e4d2b');
+    ctx.beginPath();
+    ctx.ellipse(-18, 0, 24, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Giant tail fin
+    ctx.save();
+    ctx.translate(-34, 0);
+    ctx.rotate(wag * 1.1);
+    ctx.fillStyle = flash ? '#fff' : (dark ? '#05222c' : '#7c2d12');
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-34, -26);
+    ctx.lineTo(-20, 0);
+    ctx.lineTo(-34, 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    // Pectoral fins
+    const finFlap = Math.sin(boss.tailPhase * 0.9) * 0.2;
+    ctx.fillStyle = flash ? '#fff' : (dark ? '#062733' : '#9a3412');
+    ctx.save();
+    ctx.translate(14, -20);
+    ctx.rotate(-0.6 + finFlap);
+    ctx.beginPath();
+    ctx.ellipse(-8, -8, 16, 7, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(14, 20);
+    ctx.rotate(0.6 - finFlap);
+    ctx.beginPath();
+    ctx.ellipse(-8, 8, 16, 7, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Main muscular pike body
+    ctx.fillStyle = flash ? '#ffffff' : (dark ? '#072a36' : '#255a30');
+    ctx.strokeStyle = dark ? 'rgba(125,211,252,0.22)' : '#13311a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 56, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Signature golden pike tiger-spots
+    if (!flash && !dark) {
+      ctx.fillStyle = boss.phase === 3 ? '#fb7185' : (boss.phase === 2 ? '#fb923c' : '#d9f99d');
+      const spots = [[-28, -8], [-16, 6], [-4, -9], [8, 7], [-22, 10], [-2, 11], [14, -7], [-34, 1]];
+      for (const [sx, sy] of spots) {
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 5.5, 3, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Dorsal ridge
+      ctx.fillStyle = '#14532d';
+      ctx.beginPath();
+      ctx.ellipse(-10, 0, 32, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Menacing open jaws with sharp teeth!
+    if (boss.jawOpen > 0.05 && !dark) {
+      ctx.save();
+      ctx.translate(46, 0);
+      ctx.fillStyle = '#7f1d1d';
+      ctx.beginPath();
+      ctx.ellipse(8, 0, 20, 12 * boss.jawOpen + 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      for (let t = -8; t <= 8; t += 5.5) {
+        ctx.beginPath();
+        ctx.moveTo(t + 6, -10 * boss.jawOpen);
+        ctx.lineTo(t + 8.5, -2);
+        ctx.lineTo(t + 11, -10 * boss.jawOpen);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(t + 6, 10 * boss.jawOpen);
+        ctx.lineTo(t + 8.5, 2);
+        ctx.lineTo(t + 11, 10 * boss.jawOpen);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Long duckbill pike head
+    ctx.fillStyle = flash ? '#ffffff' : (dark ? '#072a36' : '#1f4f2b');
+    ctx.beginPath();
+    ctx.moveTo(32, -19);
+    ctx.quadraticCurveTo(68, -14, 72, 0);
+    ctx.quadraticCurveTo(68, 14, 32, 19);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fierce glowing amber/crimson eyes
+    if (!dark) {
+      ctx.fillStyle = boss.phase >= 2 ? '#ef4444' : '#facc15';
+      ctx.beginPath();
+      ctx.arc(42, -10, 5.5, 0, Math.PI * 2);
+      ctx.arc(42, 10, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.ellipse(43.5, -10, 2.2, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(43.5, 10, 2.2, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Stunned spinning stars cue
+    if (boss.state === 'stunned') {
+      ctx.save();
+      ctx.translate(boss.x, boss.y - 42);
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⭐  ⭐', Math.sin(state.time * 8) * 10, 0);
+      ctx.restore();
+    }
+  }
+
+  function drawEnemyBullets() {
+    for (const eb of state.enemyBullets) {
+      ctx.save();
+      ctx.translate(eb.x, eb.y);
+      if (eb.type === 'wave') {
+        const a = Math.atan2(eb.vy, eb.vx);
+        ctx.rotate(a);
+        ctx.fillStyle = 'rgba(224, 247, 255, 0.9)';
+        ctx.strokeStyle = '#0ea5e9';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(-6, 0, 16, -0.95, 0.95);
+        ctx.quadraticCurveTo(0, 0, -6 + Math.cos(-0.95) * 16, Math.sin(-0.95) * 16);
+        ctx.fill();
+        ctx.stroke();
+      } else if (eb.type === 'log') {
+        ctx.rotate(eb.rot || 0);
+        ctx.fillStyle = '#78350f';
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-22, -7, 44, 14, 6);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Spitter bubble projectile
+        ctx.fillStyle = '#a3e635';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, eb.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawBoatAndFishermen() {
+    const b = state.boat;
+    // Invulnerability blink
+    if (b.invuln > 0 && Math.floor(b.invuln * 14) % 2 === 0 && b.dashTimer <= 0) return;
+
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.tilt);
+
+    const isIntroCalm = state.mode === 'intro' && state.introT < 6.3;
+
+    // Dash aura
+    if (b.dashTimer > 0) {
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 34, 48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Water shadow
+    ctx.fillStyle = 'rgba(0, 18, 28, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(5, 8, 27, 42, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animated Oars (Rowing Fisherman in the back!)
+    if (!isIntroCalm) {
+      const swing = Math.sin(b.oarPhase) * 0.52;
+      [-1, 1].forEach(side => {
+        ctx.save();
+        ctx.translate(side * 19, 14);
+        ctx.rotate(side * swing);
+        ctx.strokeStyle = '#d4a373';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(side * 34, 8);
+        ctx.stroke();
+        ctx.fillStyle = '#a47148';
+        ctx.beginPath();
+        ctx.ellipse(side * 38, 9, 9, 4.5, 0.25 * side, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    } else {
+      // Intro fishing rods sticking out peacefully!
+      ctx.strokeStyle = '#e5e7eb';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-16, -12);
+      ctx.quadraticCurveTo(-52, -32, -74, -18);
+      ctx.moveTo(16, -12);
+      ctx.quadraticCurveTo(54, -32, 78, -22);
+      ctx.stroke();
+      // Bobbers
+      if (state.introT < 4.35) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(-74, -18 + Math.sin(state.time * 4) * 2, 4, 0, Math.PI * 2);
+        ctx.arc(78, -22 + Math.cos(state.time * 4) * 2, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Wooden Rowboat Hull
+    ctx.fillStyle = '#8b4513';
+    ctx.strokeStyle = '#4a250a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -44); // bow
+    ctx.quadraticCurveTo(26, -18, 24, 30);
+    ctx.quadraticCurveTo(0, 42, -24, 30);
+    ctx.quadraticCurveTo(-26, -18, 0, -44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner deck
+    ctx.fillStyle = '#b06d38';
+    ctx.beginPath();
+    ctx.moveTo(0, -35);
+    ctx.quadraticCurveTo(19, -14, 17, 25);
+    ctx.quadraticCurveTo(0, 34, -17, 25);
+    ctx.quadraticCurveTo(-19, -14, 0, -35);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wooden benches
+    ctx.fillStyle = '#7c3f16';
+    ctx.fillRect(-18, -8, 36, 9);
+    ctx.fillRect(-17, 13, 34, 9);
+
+    // Fisherman 1 (Oarsman in the stern — blue cap & yellow vest)
+    ctx.save();
+    ctx.translate(0, 17);
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 12, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f5d0a9';
+    ctx.beginPath();
+    ctx.arc(0, -2, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2563eb'; // blue hat
+    ctx.beginPath();
+    ctx.arc(0, -3, 7.8, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.fill();
+    ctx.fillRect(-8, -3, 16, 3);
+    ctx.restore();
+
+    // Fisherman 2 (Shooter in the bow — red plaid vest, straw/camo hat, pump shotgun!)
+    ctx.save();
+    ctx.translate(0, -14);
+    // Rotate torso/shotgun toward aim
+    const localAim = isIntroCalm ? -Math.PI / 2 : (b.gunAngle - b.tilt);
+    ctx.rotate(localAim + Math.PI / 2);
+
+    // Shoulders
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 13, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!isIntroCalm) {
+      // Pump-action Shotgun with recoil & pump rack slide!
+      const recoilY = b.recoil * 6;
+      const pumpSlide = Math.sin(b.pumpAnim * Math.PI) * 5;
+      ctx.save();
+      ctx.translate(7, recoilY);
+      // Wooden stock
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(-3.5, -2, 7, 15);
+      // Steel barrel
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-2.5, -28, 5, 28);
+      // Pump forend
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-3.8, -17 + pumpSlide, 7.6, 9);
+
+      // Muzzle flash!
+      if (b.muzzleTimer > 0) {
+        ctx.fillStyle = b.boostTimer > 0 ? '#fde047' : '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(0, -28);
+        ctx.lineTo(-11, -46);
+        ctx.lineTo(-3, -40);
+        ctx.lineTo(0, -54);
+        ctx.lineTo(4, -40);
+        ctx.lineTo(12, -46);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Head & fishing hat
+    ctx.fillStyle = '#f5d0a9';
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#d97706'; // wide hat brim
+    ctx.beginPath();
+    ctx.ellipse(0, -1, 11, 9.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#92400e';
+    ctx.beginPath();
+    ctx.arc(0, -1, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawBulletsAndEffects() {
+    // Ripples
+    for (const r of state.ripples) {
+      const p = r.life / r.dur;
+      ctx.save();
+      ctx.globalAlpha = 1 - p;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.lineW;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r + (r.maxR - r.r) * p, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Shotgun pellets
+    for (const bul of state.bullets) {
+      ctx.save();
+      ctx.fillStyle = bul.boost ? '#fde047' : '#fef9c3';
+      ctx.shadowColor = bul.boost ? '#f59e0b' : '#ffffff';
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+      ctx.arc(bul.x, bul.y, bul.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Spinning ejected red shotgun shells
+    for (const s of state.shells) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot);
+      ctx.globalAlpha = Math.min(1, s.life * 2.5);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-2.5, -5, 5, 10);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(-2.5, 2, 5, 3);
+      ctx.restore();
+    }
+
+    // Splash / smoke particles
+    for (const p of state.particles) {
+      const k = 1 - p.life / p.dur;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, k);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (0.4 + k * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Desktop subtle crosshair
+    if (!state.isTouch && pointer.active && !pointer.draggingBoat && (state.mode === 'chase' || state.mode === 'boss')) {
+      ctx.save();
+      ctx.translate(pointer.x, pointer.y);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.moveTo(-17, 0); ctx.lineTo(-8, 0);
+      ctx.moveTo(8, 0); ctx.lineTo(17, 0);
+      ctx.moveTo(0, -17); ctx.lineTo(0, -8);
+      ctx.moveTo(0, 8); ctx.lineTo(0, 17);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Floating comic popups
+    for (const pop of state.popups) {
+      const alpha = Math.min(1, (pop.life / pop.maxLife) * 1.6);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = `900 ${pop.size}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+      ctx.strokeText(pop.text, pop.x, pop.y);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.restore();
+    }
+
+    // Screen damage/flash overlay
+    if (state.flashAlpha > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 255, 255, ${state.flashAlpha})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shake > 0.2) {
+      const sx = (Math.random() - 0.5) * state.shake * 1.6;
+      const sy = (Math.random() - 0.5) * state.shake * 1.6;
+      ctx.translate(sx, sy);
+    }
+
+    drawWaterAndBanks();
+    drawBossTelegraphs();
+    drawObstacles();
+    drawPickups();
+    // Draw underwater boss beneath the boat during dive/ambush!
+    if (state.boss.active && state.boss.depth >= 0.45) drawBoss();
+    for (const e of state.enemies) drawFish(e);
+    drawEnemyBullets();
+    drawBoatAndFishermen();
+    if (state.boss.active && state.boss.depth < 0.45) drawBoss();
+    drawBulletsAndEffects();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // MAIN LOOP
+  // =========================================================================
+  let lastTs = performance.now();
+  function loop(ts) {
+    const rawDt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    const dt = Math.min(rawDt, 0.05);
+
+    if (!state.paused) {
+      if (state.hitStop > 0) {
+        state.hitStop -= dt;
+      } else if (state.mode === 'title') {
+        state.time += dt;
+        state.scrollY += 95 * dt;
+        state.boat.oarPhase += dt * 4.5;
+        state.boat.x = W / 2 + Math.sin(state.time * 0.9) * 55;
+        state.boat.y = H * 0.55 + Math.sin(state.time * 1.6) * 10;
+        state.boat.tilt = Math.cos(state.time * 0.9) * 0.09;
+        state.boss.active = true;
+        state.boss.x = W / 2 + Math.sin(state.time * 0.9 + 1.0) * 85;
+        state.boss.y = H * 0.31 + Math.sin(state.time * 1.4) * 16;
+        state.boss.angle = -Math.PI / 2 + Math.cos(state.time * 0.9 + 1.0) * 0.25;
+        state.boss.tailPhase += dt * 7;
+        state.boss.depth = 0.08;
+        state.boss.scale = 1;
+        state.boss.jawOpen = 0.25 + Math.sin(state.time * 2.5) * 0.15;
+        for (const p of state.bankProps) p.y += 95 * dt;
+        state.bankProps = state.bankProps.filter(p => p.y < H + 120);
+        let topY = Infinity;
+        for (const p of state.bankProps) if (p.y < topY) topY = p.y;
+        if (topY > -40) addBankRow(topY - 56);
+      } else if (state.mode === 'intro') {
+        updateIntro(dt);
+      } else if (state.mode === 'chase' || state.mode === 'transition' || state.mode === 'boss') {
+        updateGameplay(dt);
+      } else {
+        updateParticles(dt);
+      }
+    }
+
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // =========================================================================
+  // INPUT HANDLERS (Desktop Keyboard/Mouse + Android Touch)
+  // =========================================================================
+  function toGameCoords(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((clientX - rect.left) / rect.width) * W,
+      y: ((clientY - rect.top) / rect.height) * H
+    };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    SFX.init();
+    const pos = toGameCoords(e.clientX, e.clientY);
+    pointer.x = pos.x;
+    pointer.y = pos.y;
+    pointer.down = true;
+    pointer.active = true;
+    if (e.pointerType === 'touch') {
+      state.isTouch = true;
+      pointer.draggingBoat = true;
+      pointer.dragId = e.pointerId;
+      pointer.dragOffsetX = state.boat.x - pos.x;
+      pointer.dragOffsetY = state.boat.y - pos.y;
+      // Keep boat comfortably above thumb on narrow phones if dragged directly
+      if (Math.hypot(pointer.dragOffsetX, pointer.dragOffsetY) > 130) {
+        pointer.dragOffsetX = 0;
+        pointer.dragOffsetY = -58;
+      }
+    } else if (state.mode === 'chase' || state.mode === 'boss') {
+      // Desktop click fires shotgun toward cursor immediately
+      state.boat.gunAngle = Math.atan2(pos.y - (state.boat.y - 14), pos.x - state.boat.x);
+      fireShotgun(state.boat.gunAngle);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const pos = toGameCoords(e.clientX, e.clientY);
+    pointer.x = pos.x;
+    pointer.y = pos.y;
+    pointer.active = true;
+    pointer.moved = true;
+  });
+
+  window.addEventListener('pointerup', (e) => {
+    if (e.pointerId === pointer.dragId) {
+      pointer.draggingBoat = false;
+      pointer.dragId = null;
+    }
+    pointer.down = false;
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      e.preventDefault();
+    }
+    keys[e.code] = true;
+    if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      if (state.mode === 'chase' || state.mode === 'boss') triggerDash();
+    }
+    if (e.code === 'KeyR' && (state.mode === 'chase' || state.mode === 'boss')) {
+      startReload();
+    }
+    if (e.code === 'KeyP' || e.code === 'Escape') {
+      togglePause();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+  });
+
+  // UI Buttons
+  function togglePause() {
+    if (state.mode !== 'chase' && state.mode !== 'transition' && state.mode !== 'boss' && state.mode !== 'intro') return;
+    state.paused = !state.paused;
+    pauseOverlay.classList.toggle('hidden', !state.paused);
+  }
+
+  btnPlay.addEventListener('click', startIntro);
+  btnStartBoss.addEventListener('click', startBossDirectly);
+  btnSkipIntro.addEventListener('click', startChase);
+  btnPause.addEventListener('click', togglePause);
+  btnResume.addEventListener('click', togglePause);
+  btnRestartPause.addEventListener('click', startIntro);
+  btnMenuPause.addEventListener('click', () => {
+    state.paused = false;
+    state.mode = 'title';
+    setModeUI('title');
+  });
+  btnRetry.addEventListener('click', () => (state.fromBossShortcut ? startBossDirectly() : startIntro()));
+  btnRetryBoss.addEventListener('click', startBossDirectly);
+  btnMenuEnd.addEventListener('click', () => {
+    state.mode = 'title';
+    setModeUI('title');
+  });
+  btnMute.addEventListener('click', () => {
+    SFX.muted = !SFX.muted;
+    btnMute.textContent = SFX.muted ? '🔇' : '🔊';
+  });
+  btnAutoFire.addEventListener('click', () => {
+    state.autoFire = !state.autoFire;
+    btnAutoFire.textContent = state.autoFire ? 'АВТО: ВКЛ' : 'АВТО: ВИКЛ';
+    btnAutoFire.className = state.autoFire
+      ? 'px-3 py-2 rounded-xl bg-black/50 hover:bg-black/70 active:scale-95 text-xs font-bold text-emerald-300 border border-emerald-400/40 backdrop-blur-sm transition'
+      : 'px-3 py-2 rounded-xl bg-black/50 hover:bg-black/70 active:scale-95 text-xs font-bold text-white/70 border border-white/25 backdrop-blur-sm transition';
+  });
+  btnReload.addEventListener('click', startReload);
+  btnDash.addEventListener('click', triggerDash);
+
+  // Initialize
+  spawnBankProps();
+  setModeUI('title');
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>МЕГАЩУКА — Візуальна схема механік</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .flow-arrow-v {
+      width: 2px;
+      height: 18px;
+      background: var(--border);
+      position: relative;
+      margin: 0 auto;
+    }
+    .flow-arrow-v::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-top: 6px solid var(--muted-foreground);
+    }
+    .flow-arrow-h {
+      width: 22px;
+      height: 2px;
+      background: var(--border);
+      position: relative;
+      flex-shrink: 0;
+    }
+    .flow-arrow-h::after {
+      content: '';
+      position: absolute;
+      right: -1px;
+      top: 50%;
+      transform: translateY(-50%);
+      border-top: 4px solid transparent;
+      border-bottom: 4px solid transparent;
+      border-left: 6px solid var(--muted-foreground);
+    }
+    .block-card {
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .block-card:hover {
+      transform: translateY(-1px);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-full">
+  <div class="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
+
+    <!-- Header -->
+    <header class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Схема v1</span>
+          <span class="text-xs text-[var(--muted-foreground)]">на основі поточного прототипу</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight mt-1">Логіка механік «МЕГАЩУКА»</h1>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">
+          Натисни на будь-який блок, щоб додати нотатку про зміну — потім скопіюй список правок у чат.
+        </p>
+      </div>
+
+      <button id="btnOpenNotes" class="shrink-0 flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-bold transition">
+        <span>📝 Мої правки</span>
+        <span id="notesCount" class="px-1.5 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-xs tabular-nums">0</span>
+      </button>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="flex gap-1.5 overflow-x-auto pb-1 whitespace-nowrap" role="tablist">
+      <button data-tab="flow" class="tab-btn px-3 py-2 rounded-xl text-xs font-bold border transition">1. Потік гри</button>
+      <button data-tab="player" class="tab-btn px-3 py-2 rounded-xl text-xs font-bold border transition">2. Човен і рушниця</button>
+      <button data-tab="river" class="tab-btn px-3 py-2 rounded-xl text-xs font-bold border transition">3. Річка (Рівень 1)</button>
+      <button data-tab="boss" class="tab-btn px-3 py-2 rounded-xl text-xs font-bold border transition">4. Бос на озері</button>
+      <button data-tab="enemies" class="tab-btn px-3 py-2 rounded-xl text-xs font-bold border transition">5. Вороги і дроп</button>
+    </nav>
+
+    <!-- TAB 1: FLOW -->
+    <section id="tab-flow" class="tab-panel space-y-2">
+      <div class="text-xs text-[var(--muted-foreground)] pb-1">
+        Загальний сценарій від запуску до перемоги або поразки:
+      </div>
+
+      <div class="flex flex-col items-stretch max-w-2xl mx-auto">
+        <!-- Block 1.1 -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5" data-block="F1 — Стартовий екран">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-mono">F1</span>
+              <span>🏠 Стартовий екран</span>
+            </div>
+            <span class="text-xs text-[var(--muted-foreground)]">2 точки входу</span>
+          </div>
+          <div class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-2">
+              <div class="font-bold">▶ Почати погоню</div>
+              <div class="text-[var(--muted-foreground)]">Веде в катсцену (F2) → річку (F3)</div>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-2">
+              <div class="font-bold">⚔ Одразу до боса</div>
+              <div class="text-[var(--muted-foreground)]">Стрибок прямо на озеро (F5) для тесту</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flow-arrow-v"></div>
+
+        <!-- Block 1.2 -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5" data-block="F2 — Вступна катсцена">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-mono">F2</span>
+              <span>🎬 Вступна катсцена (8.6 сек)</span>
+            </div>
+            <span class="text-xs text-[var(--muted-foreground)]">можна пропустити</span>
+          </div>
+          <div class="mt-2.5 flex flex-col sm:flex-row sm:items-center gap-1.5 text-xs">
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">0–2.8 с</div>
+              <div class="text-[var(--muted-foreground)]">Тиха риболовля з вудками</div>
+            </div>
+            <div class="hidden sm:block flow-arrow-h"></div>
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">2.8–4.3 с</div>
+              <div class="text-[var(--muted-foreground)]">Тінь щуки і бульбашки</div>
+            </div>
+            <div class="hidden sm:block flow-arrow-h"></div>
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">4.3–6.3 с</div>
+              <div class="text-[var(--muted-foreground)]">Стрибок, обрив снастей</div>
+            </div>
+            <div class="hidden sm:block flow-arrow-h"></div>
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">6.3–8.6 с</div>
+              <div class="text-[var(--muted-foreground)]">Помпа + весла → старт</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flow-arrow-v"></div>
+
+        <!-- Block 1.3 -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5" data-block="F3 — Погоня по річці (Рівень 1)">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-mono">F3</span>
+              <span>🛶 Рівень 1: Погоня по річці</span>
+            </div>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">~19.5 сек</span>
+          </div>
+          <p class="mt-1.5 text-xs text-[var(--muted-foreground)]">
+            Пливете вперед (дистанція <b>3800 px</b>, швидкість <b>195 px/с</b>). На екрані одночасно: перешкоди, ворожі риби та 3 типи атак щуки попереду.
+          </p>
+          <div class="mt-2 flex flex-wrap gap-1.5 text-xs">
+            <span class="px-2 py-0.5 rounded-full bg-[var(--content)] border border-[var(--border)]">Урон по щуці ×0.35</span>
+            <span class="px-2 py-0.5 rounded-full bg-[var(--content)] border border-[var(--border)]">Не падає нижче 68% HP</span>
+          </div>
+        </div>
+
+        <div class="flow-arrow-v"></div>
+
+        <!-- Block 1.4 -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5" data-block="F4 — Перехід в озеро">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-mono">F4</span>
+              <span>🌊 Вихід в озеро (2.9 сек)</span>
+            </div>
+            <span class="text-xs text-[var(--muted-foreground)]">безпечна пауза</span>
+          </div>
+          <p class="mt-1.5 text-xs text-[var(--muted-foreground)]">
+            Перешкоди прибираються, береги розходяться вшир, вода темніє, течія сповільнюється (145 → 70 px/с). Щука готується до бою.
+          </p>
+        </div>
+
+        <div class="flow-arrow-v"></div>
+
+        <!-- Block 1.5 -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5" data-block="F5 — Бій із босом (Озеро)">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-mono">F5</span>
+              <span>🐟 Бій із босом (3 фази)</span>
+            </div>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">420 HP</span>
+          </div>
+          <div class="mt-2 grid grid-cols-3 gap-1.5 text-xs text-center">
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-1.5">
+              <div class="font-bold">Фаза 1</div>
+              <div class="text-[var(--muted-foreground)]">100% → 66%</div>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-1.5">
+              <div class="font-bold">Фаза 2</div>
+              <div class="text-[var(--muted-foreground)]">66% → 33%</div>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-1.5">
+              <div class="font-bold">Фаза 3</div>
+              <div class="text-[var(--muted-foreground)]">33% → 0%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flow-arrow-v"></div>
+
+        <!-- Block 1.6 End split -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--success)] p-3.5" data-block="F6 — Перемога">
+            <div class="font-bold text-sm flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono">F6</span>
+              <span>🏆 Перемога (Boss HP = 0)</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">
+              +1000 бонус до рахунку, усі вороги зникають, кнопка «Грати знову».
+            </p>
+          </div>
+          <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--error)] p-3.5" data-block="F7 — Поразка">
+            <div class="font-bold text-sm flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono">F7</span>
+              <span>🛶 Поразка (Човен HP = 0)</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">
+              Показ рахунку і збитих риб. Можна почати заново або одразу «Ще раз бос».
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PLAYER & SHOTGUN -->
+    <section id="tab-player" class="tab-panel hidden space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <!-- Boat HP & Protection -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2.5" data-block="P1 — Здоров'я і захист човна">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono">P1</span>
+              ❤️ Життя човна
+            </h2>
+            <span class="text-xs font-mono font-bold">5 HP</span>
+          </div>
+          <ul class="text-xs text-[var(--muted-foreground)] space-y-1.5 list-disc pl-4">
+            <li>Будь-який удар (риба, хвиля, колода, камінь, бос) знімає <b>1 HP</b>.</li>
+            <li>Після удару човен блимає і стає невразливим на <b>1.25 сек</b> (щоб не вбило одразу).</li>
+            <li><b>Перешкода:</b> твердий камінь/колода також м'яко відштовхує човен назад.</li>
+            <li><b>Вир:</b> не завдає шкоди, але тягне човен до свого центру.</li>
+          </ul>
+        </div>
+
+        <!-- Movement & Dash -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2.5" data-block="P2 — Рух і ривок (весла)">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono">P2</span>
+              🚣 Рух і «РИВОК!»
+            </h2>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">відкат 1.9 с</span>
+          </div>
+          <div class="space-y-2 text-xs">
+            <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">Звичайний рух</div>
+              <div class="text-[var(--muted-foreground)]">Телефон: тягнеш пальцем (човен трохи вище пальця). ПК: WASD / стрілки (<b>280 px/с</b>).</div>
+            </div>
+            <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">Ривок веслами (ухилення)</div>
+              <div class="text-[var(--muted-foreground)]">Швидкість <b>520 px/с</b> на <b>0.22 сек</b> + невразливість на <b>0.34 сек</b> (можна проскочити крізь хвилю!). Відкат <b>1.9 сек</b>.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Shotgun normal vs boost -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-3 sm:col-span-2" data-block="P3 — Помпова рушниця">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-bold text-sm flex items-center gap-2">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono">P3</span>
+              🔫 Помпова рушниця (магазин: 6 патронів)
+            </h2>
+            <span class="text-xs text-[var(--muted-foreground)]">авто-постріл увімкнено за замовчуванням</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div class="rounded-xl bg-[var(--content)] border border-[var(--border)] p-3 space-y-1.5">
+              <div class="font-bold text-sm">Звичайний режим</div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Дробинок за постріл</span><span class="font-mono font-bold">5 шт</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Урон 1 дробинки</span><span class="font-mono font-bold">9 (макс. 45)</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Пауза між пострілами</span><span class="font-mono font-bold">0.44 сек</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Перезаряджання (6 шт)</span><span class="font-mono font-bold">0.90 сек</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Швидкість кулі</span><span class="font-mono font-bold">620 px/с</span></div>
+            </div>
+
+            <div class="rounded-xl bg-[var(--content)] border border-[var(--warning)] p-3 space-y-1.5">
+              <div class="font-bold text-sm">⚡ СУПЕР-ЗАЛП (7.0 сек)</div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Дробинок за постріл</span><span class="font-mono font-bold">7 шт</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Урон 1 дробинки</span><span class="font-mono font-bold">11 (макс. 77)</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Пауза між пострілами</span><span class="font-mono font-bold">0.30 сек</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Перезаряджання (6 шт)</span><span class="font-mono font-bold">0.45 сек</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Швидкість кулі</span><span class="font-mono font-bold">690 px/с</span></div>
+            </div>
+          </div>
+
+          <div class="rounded-xl bg-[var(--content)] border border-[var(--border)] p-2.5 text-xs text-[var(--muted-foreground)]">
+            <b>Логіка авто-наведення:</b> цілиться у найближчу ворожу рибу на екрані. Якщо поруч немає дрібних риб (або на озері бос ближче 260 px) — цілиться прямо у Гігантську Щуку (коли вона не під водою). Коли магазин порожній → автоматичне перезаряджання.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: RIVER LEVEL 1 -->
+    <section id="tab-river" class="tab-panel hidden space-y-3">
+      <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-xs" data-block="R1 — Довжина та ритм річки">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-sm">
+            <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1.5">R1</span>
+            📏 Довжина річки і швидкість течії
+          </span>
+          <span class="font-mono font-bold">3800 px ÷ 195 px/с ≈ 19.5 сек</span>
+        </div>
+        <p class="mt-1 text-[var(--muted-foreground)]">
+          Зараз 1-й рівень досить короткий (~20 сек), щоб швидко дійти до боса. Якщо захочеш — можемо зробити 45–60 сек і додати «хвилі» складності по дорозі.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <!-- Obstacles -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-2.5" data-block="R2 — Генератор перешкод">
+          <div class="font-bold text-sm">
+            <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">R2</span>
+            🪵 Перешкоди
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">Кожні <b>1.15–1.90 сек</b>:</div>
+          <div class="space-y-2 text-xs">
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Колода (35 HP, можна збити)</span><span class="font-mono font-bold">42%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-1)]" style="width:42%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Камінь (не пробивається)</span><span class="font-mono font-bold">34%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-2)]" style="width:34%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Вир (затягує човен)</span><span class="font-mono font-bold">24%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-3)]" style="width:24%"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- River enemies -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-2.5" data-block="R3 — Генератор риб на річці">
+          <div class="font-bold text-sm">
+            <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">R3</span>
+            🐟 Ворожі риби
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">Кожні <b>1.45–2.35 сек</b>:</div>
+          <div class="space-y-2 text-xs">
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Мала щука (1 шт)</span><span class="font-mono font-bold">55%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-4)]" style="width:55%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Окуні (одразу пара!)</span><span class="font-mono font-bold">30%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-5)]" style="width:30%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Риба-плювач (стріляє)</span><span class="font-mono font-bold">15%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-6)]" style="width:15%"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Boss chase attacks -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-2.5" data-block="R4 — Атаки головної щуки на річці">
+          <div class="font-bold text-sm">
+            <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">R4</span>
+            🦈 Головна щука
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">Кожні <b>2.7–3.8 сек</b>:</div>
+          <div class="space-y-2 text-xs">
+            <div>
+              <div class="flex justify-between mb-0.5"><span>3 хвилі віялом</span><span class="font-mono font-bold">42%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-2)]" style="width:42%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Жбурляє 3 корчі</span><span class="font-mono font-bold">34%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--chart-1)]" style="width:34%"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-0.5"><span>Таран по смузі (0.85с !)</span><span class="font-mono font-bold">24%</span></div>
+              <div class="h-2 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full bg-[var(--error)]" style="width:24%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-xs" data-block="R5 — Плаваючі підсилення (річка)">
+        <div class="font-bold text-sm mb-1">
+          <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1.5">R5</span>
+          🎁 Ящики на річці
+        </div>
+        <p class="text-[var(--muted-foreground)]">
+          Окремий таймер раз на <b>8.5–12.5 сек</b> (перший через 7.5 сек) + додатково <b>16% шанс</b> випасти зі збитої риби.
+        </p>
+      </div>
+    </section>
+
+    <!-- TAB 4: BOSS -->
+    <section id="tab-boss" class="tab-panel hidden space-y-3">
+      <!-- Boss Phase Bar -->
+      <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2.5" data-block="B1 — Фази та HP боса">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-bold text-sm">
+            <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1.5">B1</span>
+            📊 Здоров'я боса (420 HP) та 3 фази
+          </h2>
+          <span class="text-xs text-[var(--muted-foreground)]">перехід = рев + тряска екрану</span>
+        </div>
+
+        <div class="grid grid-cols-3 rounded-xl overflow-hidden border border-[var(--border)] text-xs text-center font-bold">
+          <div class="p-2 bg-[var(--content)] border-r border-[var(--border)]">
+            <div>Фаза 3</div>
+            <div class="text-[var(--muted-foreground)] font-normal">0–33% (≤138 HP)</div>
+            <div class="text-[var(--muted-foreground)] font-normal mt-0.5">пауза ≥1.35 с</div>
+          </div>
+          <div class="p-2 bg-[var(--content)] border-r border-[var(--border)]">
+            <div>Фаза 2</div>
+            <div class="text-[var(--muted-foreground)] font-normal">33–66% (≤277 HP)</div>
+            <div class="text-[var(--muted-foreground)] font-normal mt-0.5">пауза ~2.08 с</div>
+          </div>
+          <div class="p-2 bg-[var(--content)]">
+            <div>Фаза 1</div>
+            <div class="text-[var(--muted-foreground)] font-normal">66–100% (420 HP)</div>
+            <div class="text-[var(--muted-foreground)] font-normal mt-0.5">пауза ~2.50 с</div>
+          </div>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)]">
+          З кожною фазою швидкість плавання боса зростає (×1.00 → ×1.22 → ×1.44), а атаки стають частішими й масовішими.
+        </div>
+      </div>
+
+      <!-- 4 Attacks Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <!-- Dive & Ambush -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2 sm:col-span-2" data-block="B2 — Атака: Пірнання і засідка">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1.5">B2</span>
+              🌊 Пірнання і стрибок-засідка
+            </h3>
+            <span class="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--content)] border border-[var(--border)]">шанс 28%</span>
+          </div>
+          <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 text-xs">
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">1. Пірнає (0.65с)</div>
+              <div class="text-[var(--muted-foreground)]">Невразлива під водою</div>
+            </div>
+            <div class="hidden sm:block flow-arrow-h"></div>
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">2. Тінь стежить</div>
+              <div class="text-[var(--muted-foreground)]">1.5с (Ф3: 1.15с)</div>
+            </div>
+            <div class="hidden sm:block flow-arrow-h"></div>
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--error)] p-2">
+              <div class="font-bold">3. Фіксація ! (0.62с)</div>
+              <div class="text-[var(--muted-foreground)]">Час на ривок убік</div>
+            </div>
+            <div class="hidden sm:block flow-arrow-h"></div>
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--border)] p-2">
+              <div class="font-bold">4. Стрибок (0.55с)</div>
+              <div class="text-[var(--muted-foreground)]">Ф2: +6 хвиль • Ф3: +8 хвиль</div>
+            </div>
+            <div class="hidden sm:block flow-arrow-h"></div>
+            <div class="flex-1 rounded-lg bg-[var(--content)] border border-[var(--success)] p-2">
+              <div class="font-bold">5. Оглушена (1.45с)</div>
+              <div class="text-[var(--muted-foreground)]">Вікно! <b>Урон ×1.25</b></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Waves -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2" data-block="B3 — Атака: Віяло хвиль">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">B3</span>
+              💨 Віяло хвиль
+            </h3>
+            <span class="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--content)] border border-[var(--border)]">26%</span>
+          </div>
+          <div class="space-y-1.5 text-xs text-[var(--muted-foreground)]">
+            <div><b>Ф1:</b> 2 залпи × 5 хвиль (пауза 0.46 с)</div>
+            <div><b>Ф2:</b> 3 залпи × 7 хвиль (пауза 0.46 с)</div>
+            <div><b>Ф3:</b> 3 залпи × 8 хвиль (пауза 0.34 с)</div>
+            <div class="pt-1">Швидкість хвиль зростає з кожною фазою (223 → 241 → 259 px/с).</div>
+          </div>
+        </div>
+
+        <!-- Ram lunge -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2" data-block="B4 — Атака: Таран по прямій">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">B4</span>
+              🚀 Таран по прямій
+            </h3>
+            <span class="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--content)] border border-[var(--border)]">24%</span>
+          </div>
+          <div class="space-y-1.5 text-xs text-[var(--muted-foreground)]">
+            <div>Показує червону лінію-приціл (доводиться перші 0.35 с).</div>
+            <div><b>Затримка перед ривком:</b> 0.82 с (у Ф3 — 0.65 с).</div>
+            <div><b>Швидкість тарану:</b> 575 / 630 / 685 px/с.</div>
+            <div>Після вильоту за екран повертається зверху.</div>
+          </div>
+        </div>
+
+        <!-- Summon -->
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2 sm:col-span-2" data-block="B5 — Атака: Призов зграї">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">B5</span>
+              📢 Призов атакуючих риб
+            </h3>
+            <span class="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-[var(--content)] border border-[var(--border)]">22%</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-2.5">
+              <div class="font-bold mb-1">Фаза 1 (3 риби)</div>
+              <div class="text-[var(--muted-foreground)]">• 2 малі щуки<br>• 1 риба-плювач</div>
+            </div>
+            <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-2.5">
+              <div class="font-bold mb-1">Фаза 2 (4 риби)</div>
+              <div class="text-[var(--muted-foreground)]">• 2 швидкі окуні<br>• 1 риба-плювач<br>• 1 щука-торпеда</div>
+            </div>
+            <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-2.5">
+              <div class="font-bold mb-1">Фаза 3 (5 риб)</div>
+              <div class="text-[var(--muted-foreground)]">• 2 малі щуки<br>• 1 риба-плювач<br>• 2 щуки-торпеди</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: ENEMIES & DROPS -->
+    <section id="tab-enemies" class="tab-panel hidden space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-1.5" data-block="E1 — Мала щука">
+          <div class="flex justify-between items-center">
+            <div class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">E1</span>
+              🐟 Мала щука
+            </div>
+            <span class="font-mono text-xs font-bold">22 HP • +50</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Пливе за човном хвилястою траєкторією (122–132 px/с). Натискає масою.</p>
+        </div>
+
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-1.5" data-block="E2 — Окунь-спринтер">
+          <div class="flex justify-between items-center">
+            <div class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">E2</span>
+              🐠 Окунь-спринтер
+            </div>
+            <span class="font-mono text-xs font-bold">12 HP • +35</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Крихкий, але швидкий (168 px/с). З'являється парами й атакує з флангів.</p>
+        </div>
+
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-1.5" data-block="E3 — Риба-плювач">
+          <div class="flex justify-between items-center">
+            <div class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">E3</span>
+              🐡 Риба-плювач
+            </div>
+            <span class="font-mono text-xs font-bold">32 HP • +75</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Тримає дистанцію й плює зеленими бульками кожні 2.5 с (на озері — кожні 2.1 с).</p>
+        </div>
+
+        <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 space-y-1.5" data-block="E4 — Щука-торпеда">
+          <div class="flex justify-between items-center">
+            <div class="font-bold text-sm">
+              <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">E4</span>
+              ⚡ Щука-торпеда (тільки бос)
+            </div>
+            <span class="font-mono text-xs font-bold">18 HP • +65</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">Показує пунктир і знак <b>!</b> збоку на 0.75 с, потім пролітає поперек екрану (280 px/с).</p>
+        </div>
+      </div>
+
+      <!-- Drop rules -->
+      <div class="block-card cursor-pointer rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 space-y-2.5" data-block="E5 — Шанс випадання бонусів">
+        <div class="font-bold text-sm">
+          <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-xs font-mono mr-1">E5</span>
+          🎁 Логіка дропу зі збитих риб
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div class="rounded-xl bg-[var(--content)] border border-[var(--border)] p-3">
+            <div class="flex justify-between mb-1"><span class="font-bold">Шанс випасти щось</span><span class="font-mono font-bold">16% / 24%</span></div>
+            <div class="text-[var(--muted-foreground)]">16% на річці • 24% під час бою з босом на озері.</div>
+          </div>
+          <div class="rounded-xl bg-[var(--content)] border border-[var(--border)] p-3">
+            <div class="flex justify-between mb-1"><span class="font-bold">Який саме бонус?</span><span class="font-mono font-bold">55% / 45%</span></div>
+            <div class="text-[var(--muted-foreground)]">Якщо HP &lt; 5: <b>55% Аптечка (+1❤️)</b>, 45% Супер-залп.<br>Якщо HP повне: завжди <b>Супер-залп</b>.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer hint -->
+    <div class="rounded-2xl bg-[var(--card)] border border-[var(--border)] p-3.5 text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2">
+      <span>💡 Можеш натискати на блоки, щоб залишати правки (наприклад: <i>«B1: зробити 600 HP»</i> або <i>«R1: довжина 1 хвилина»</i>).</span>
+    </div>
+  </div>
+
+  <!-- Note Edit Modal -->
+  <div id="noteModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 shadow-2xl space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <span>Правка для блоку</span>
+            <span id="saveStatus" class="text-[var(--success)] font-medium"></span>
+          </div>
+          <div id="modalBlockTitle" class="font-bold text-sm mt-0.5"></div>
+        </div>
+        <button id="btnCloseModal" class="px-2 py-1 rounded-lg hover:bg-[var(--content)] text-xs font-bold">✕</button>
+      </div>
+      <textarea id="noteInput" rows="4" placeholder="Напиши, що хочеш змінити… (зберігається автоматично під час друку)" class="w-full rounded-xl bg-[var(--content)] border border-[var(--border)] p-2.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]"></textarea>
+      <div class="flex justify-between gap-2">
+        <button id="btnDeleteNote" class="px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold hover:bg-[var(--content)]">Видалити</button>
+        <button id="btnSaveNote" class="px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold hover:opacity-90">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notes Drawer / Modal -->
+  <div id="notesListModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl bg-[var(--card)] border border-[var(--border)] p-4 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-sm">📝 Мої правки по блоках</h3>
+        <button id="btnCloseList" class="px-2 py-1 rounded-lg hover:bg-[var(--content)] text-xs font-bold">✕</button>
+      </div>
+      <div id="storageBanner" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--muted-foreground)]"></div>
+      <div id="notesListBody" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+      <textarea id="copyFallback" rows="4" readonly class="hidden w-full rounded-xl bg-[var(--content)] border border-[var(--primary)] p-2 text-xs text-[var(--foreground)]"></textarea>
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+        <button id="btnClearNotes" class="px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold hover:bg-[var(--content)]">Очистити</button>
+        <button id="btnCopyNotes" class="px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold hover:opacity-90">📋 Скопіювати для чату</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'shchuka_mechanics_notes_v1';
+  const TAB_KEY = 'shchuka_mechanics_tab_v1';
+
+  let storageOk = true;
+  function safeGet(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      storageOk = false;
+      return null;
+    }
+  }
+  function safeSet(key, val) {
+    try {
+      window.localStorage.setItem(key, val);
+      storageOk = true;
+      return true;
+    } catch {
+      storageOk = false;
+      return false;
+    }
+  }
+
+  // Test storage availability right away
+  try {
+    const t = '__shchuka_test__';
+    window.localStorage.setItem(t, '1');
+    window.localStorage.removeItem(t);
+  } catch {
+    storageOk = false;
+  }
+
+  const tabs = document.querySelectorAll('.tab-btn');
+  const panels = document.querySelectorAll('.tab-panel');
+
+  function activateTab(id) {
+    tabs.forEach(btn => {
+      const active = btn.dataset.tab === id;
+      btn.className = active
+        ? 'tab-btn px-3 py-2 rounded-xl text-xs font-bold border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] transition'
+        : 'tab-btn px-3 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] transition';
+    });
+    panels.forEach(p => {
+      p.classList.toggle('hidden', p.id !== `tab-${id}`);
+    });
+    safeSet(TAB_KEY, id);
+  }
+  tabs.forEach(btn => btn.addEventListener('click', () => activateTab(btn.dataset.tab)));
+  const savedTab = safeGet(TAB_KEY);
+  activateTab(savedTab && document.getElementById(`tab-${savedTab}`) ? savedTab : 'flow');
+
+  // Persistent notes storage + auto-save on every keystroke
+  const notes = {};
+  try {
+    const raw = safeGet(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') Object.assign(notes, parsed);
+    }
+  } catch {}
+
+  let currentBlock = null;
+  let clearArmed = false;
+  let clearTimer = null;
+
+  const noteModal = document.getElementById('noteModal');
+  const modalBlockTitle = document.getElementById('modalBlockTitle');
+  const noteInput = document.getElementById('noteInput');
+  const saveStatus = document.getElementById('saveStatus');
+  const notesCount = document.getElementById('notesCount');
+  const notesListModal = document.getElementById('notesListModal');
+  const notesListBody = document.getElementById('notesListBody');
+  const storageBanner = document.getElementById('storageBanner');
+  const copyFallback = document.getElementById('copyFallback');
+  const btnClearNotes = document.getElementById('btnClearNotes');
+
+  function persistNotes() {
+    const ok = safeSet(STORAGE_KEY, JSON.stringify(notes));
+    if (saveStatus) {
+      saveStatus.textContent = ok ? '✓ збережено' : '⚠ без автозбереження (копіюй!)';
+      saveStatus.className = ok
+        ? 'text-[var(--success)] font-medium'
+        : 'text-[var(--warning)] font-medium';
+    }
+  }
+
+  function refreshBadges() {
+    const keys = Object.keys(notes);
+    notesCount.textContent = String(keys.length);
+    document.querySelectorAll('[data-block]').forEach(el => {
+      const name = el.dataset.block;
+      const existing = el.querySelector('.note-indicator');
+      if (notes[name]) {
+        if (!existing) {
+          const badge = document.createElement('div');
+          badge.className = 'note-indicator mt-2 px-2 py-1 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--primary)]';
+          el.appendChild(badge);
+        }
+        el.querySelector('.note-indicator').textContent = `✏️ ${notes[name]}`;
+      } else if (existing) {
+        existing.remove();
+      }
+    });
+  }
+
+  function commitCurrentInput() {
+    if (!currentBlock) return;
+    const val = noteInput.value.trim();
+    if (val) notes[currentBlock] = val;
+    else delete notes[currentBlock];
+    persistNotes();
+    refreshBadges();
+  }
+
+  function closeNoteModal() {
+    commitCurrentInput();
+    noteModal.classList.add('hidden');
+    currentBlock = null;
+  }
+
+  document.querySelectorAll('[data-block]').forEach(el => {
+    el.addEventListener('click', () => {
+      currentBlock = el.dataset.block;
+      modalBlockTitle.textContent = currentBlock;
+      noteInput.value = notes[currentBlock] || '';
+      saveStatus.textContent = storageOk ? 'автозбереження увімкнено' : '⚠ копіюй вручну';
+      saveStatus.className = storageOk
+        ? 'text-[var(--muted-foreground)] font-medium'
+        : 'text-[var(--warning)] font-medium';
+      noteModal.classList.remove('hidden');
+      setTimeout(() => noteInput.focus(), 50);
+    });
+  });
+
+  // Live auto-save while typing so accidental exits don't lose anything
+  noteInput.addEventListener('input', () => {
+    commitCurrentInput();
+  });
+
+  document.getElementById('btnCloseModal').addEventListener('click', closeNoteModal);
+  document.getElementById('btnSaveNote').addEventListener('click', closeNoteModal);
+  document.getElementById('btnDeleteNote').addEventListener('click', () => {
+    if (currentBlock) {
+      delete notes[currentBlock];
+      persistNotes();
+      refreshBadges();
+    }
+    noteInput.value = '';
+    noteModal.classList.add('hidden');
+    currentBlock = null;
+  });
+
+  // Tapping outside saves & closes cleanly without losing text
+  noteModal.addEventListener('click', (e) => {
+    if (e.target === noteModal) closeNoteModal();
+  });
+
+  function renderNotesList() {
+    storageBanner.textContent = storageOk
+      ? '✓ Нотатки автоматично зберігаються у браузері на цьому пристрої.'
+      : '⚠ Це вікно обмежує памʼять браузера — періодично натискай «Скопіювати для чату».';
+    copyFallback.classList.add('hidden');
+
+    const keys = Object.keys(notes);
+    if (!keys.length) {
+      notesListBody.innerHTML = `<div class="text-[var(--muted-foreground)] py-4 text-center">Поки немає правок. Натисни на будь-який блок у схемі, щоб додати нотатку.</div>`;
+      return;
+    }
+    notesListBody.innerHTML = keys.map(k => `
+      <div class="rounded-xl bg-[var(--content)] border border-[var(--border)] p-2.5">
+        <div class="font-bold">${k.replace(/</g, '&lt;')}</div>
+        <div class="text-[var(--muted-foreground)] mt-0.5 whitespace-pre-wrap">${notes[k].replace(/</g, '&lt;')}</div>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('btnOpenNotes').addEventListener('click', () => {
+    clearArmed = false;
+    btnClearNotes.textContent = 'Очистити';
+    renderNotesList();
+    notesListModal.classList.remove('hidden');
+  });
+  document.getElementById('btnCloseList').addEventListener('click', () => notesListModal.classList.add('hidden'));
+  notesListModal.addEventListener('click', (e) => {
+    if (e.target === notesListModal) notesListModal.classList.add('hidden');
+  });
+
+  // Two-tap clear protection so notes are never wiped by accident
+  btnClearNotes.addEventListener('click', () => {
+    if (!Object.keys(notes).length) return;
+    if (!clearArmed) {
+      clearArmed = true;
+      btnClearNotes.textContent = 'Точно видалити?';
+      clearTimeout(clearTimer);
+      clearTimer = setTimeout(() => {
+        clearArmed = false;
+        btnClearNotes.textContent = 'Очистити';
+      }, 3000);
+      return;
+    }
+    clearArmed = false;
+    clearTimeout(clearTimer);
+    btnClearNotes.textContent = 'Очистити';
+    for (const k of Object.keys(notes)) delete notes[k];
+    persistNotes();
+    refreshBadges();
+    renderNotesList();
+  });
+
+  document.getElementById('btnCopyNotes').addEventListener('click', async () => {
+    const keys = Object.keys(notes);
+    const btn = document.getElementById('btnCopyNotes');
+    if (!keys.length) return;
+    const text = 'Правки по механіках «МЕГАЩУКА»:\n' + keys.map(k => `- ${k}: ${notes[k]}`).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = '✅ Скопійовано!';
+      setTimeout(() => btn.textContent = '📋 Скопіювати для чату', 1800);
+    } catch {
+      copyFallback.value = text;
+      copyFallback.classList.remove('hidden');
+      copyFallback.focus();
+      copyFallback.select();
+      btn.textContent = 'Виділено — натисни Копіювати';
+      setTimeout(() => btn.textContent = '📋 Скопіювати для чату', 2400);
+    }
+  });
+
+  refreshBadges();
+})();
+</script>
+</body>
+</html>
