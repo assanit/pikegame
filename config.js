@@ -1,0 +1,248 @@
+// Logical coordinate system (portrait Android-friendly 9:16)
+export const W = 480;
+export const H = 853;
+export const MAX_DPR = 2;
+export const MAX_DT = 0.05;
+export const RIVER_LEN = 3800; // Distance to reach the lake
+export const MAX_HP = 5;
+export const MAG_SIZE = 6;
+export const SAVE_KEY = 'pikegame_save_v1';
+
+export const RIVER = {
+  bendFreq: 0.0022,
+  bendAmp: 28,
+  halfWidthBase: 178,
+  halfWidthWaveFreq: 0.004,
+  halfWidthWaveAmp: 14,
+  lakeWiden: 260,
+  minLeft: -40,
+  maxRightExtra: 40,
+  scrollSpeedTitle: 95,
+  scrollSpeedChase: 195,
+  scrollSpeedTransition: 145,
+  scrollSpeedBoss: 70,
+  transitionMorphDur: 2.8,
+  transitionEndDur: 2.9,
+  bankRowStep: 56
+};
+
+export const BOAT = {
+  maxHp: MAX_HP,
+  startYRatio: 0.73,
+  introStartYRatio: 0.56,
+  bossStartYRatio: 0.76,
+  titleYRatio: 0.55,
+  speed: 280,
+  accelLerp: 12,
+  dragLerp: 13,
+  dragVelScale: 11,
+  dragThumbResetDist: 130,
+  dragThumbOffsetY: -58,
+  dashSpeed: 520,
+  dashDur: 0.22,
+  dashCd: 1.9,
+  dashInvuln: 0.34,
+  hurtInvuln: 1.25,
+  padRiver: 34,
+  padLake: 32,
+  minYChase: 250,
+  minYBoss: 140,
+  maxYBottomPad: 96,
+  maxTilt: 0.24,
+  tiltFactor: 0.00075,
+  tiltLerp: 10,
+  hitRadiusEnemy: 18,
+  hitRadiusProjectile: 16,
+  hitRadiusObstacle: 16,
+  pickupRadius: 24
+};
+
+export const WEAPON = {
+  magSize: MAG_SIZE,
+  reloadDur: 0.9,
+  boostReloadDur: 0.45,
+  boostDur: 7.0,
+  pellets: 5,
+  boostPellets: 7,
+  spread: 0.42,
+  boostSpread: 0.56,
+  pelletDmg: 9,
+  boostPelletDmg: 11,
+  pelletSpeed: 620,
+  boostPelletSpeed: 690,
+  pelletRadius: 4.2,
+  boostPelletRadius: 5,
+  pelletLife: 0.72,
+  fireCd: 0.44,
+  boostFireCd: 0.3,
+  muzzleOffset: 28,
+  gunOffsetY: -14,
+  muzzleTimer: 0.085,
+  shake: 3.8,
+  boostShake: 5.5,
+  autoAimMaxDist: 520,
+  autoAimBossDist: 260,
+  autoAimBossPriorityEnemyDist: 210
+};
+
+export const ENEMIES = {
+  pike: {
+    r: 17,
+    hp: 22,
+    score: 50,
+    vyBase: 118,
+    vyRand: 32,
+    chaseSpeed: 122,
+    bossSpeed: 132,
+    chaseMinVy: 95,
+    wobbleAmp: 38
+  },
+  perch: {
+    r: 13,
+    hp: 12,
+    score: 35,
+    vxRange: 90,
+    vyBase: 165,
+    vyRand: 35,
+    speed: 168
+  },
+  spitter: {
+    r: 19,
+    hp: 32,
+    score: 75,
+    vy: 95,
+    initFireCdBase: 1.1,
+    initFireCdRand: 0.7,
+    fireCdChase: 2.5,
+    fireCdBoss: 2.1,
+    targetYBase: 160,
+    targetYRand: 190,
+    strafeAmp: 65,
+    chaseDriftVy: 28,
+    spitSpeed: 230,
+    spitRadius: 8,
+    spitLife: 3.5,
+    fireRange: 560
+  },
+  torpedo: {
+    r: 16,
+    hp: 18,
+    score: 65,
+    speed: 280,
+    yBase: 260,
+    yRand: 360,
+    warnT: 0.75
+  },
+  dropChanceChase: 0.16,
+  dropChanceBoss: 0.24
+};
+
+export const OBSTACLES = {
+  logRoll: 0.42,
+  logHp: 35,
+  logRadius: 22,
+  logScore: 20,
+  logMinW: 72,
+  logRandW: 36,
+  logH: 24,
+  rockRoll: 0.76,
+  rockRadius: 21,
+  rockW: 46,
+  rockH: 42,
+  whirlRadius: 36,
+  whirlPullExtra: 48,
+  whirlPullStrength: 185,
+  whirlRotSpeed: 4.5
+};
+
+export const PICKUPS = {
+  vyChase: 105,
+  vyBoss: 55,
+  r: 17,
+  healChanceWhenHurt: 0.55,
+  fullHpBonusScore: 100
+};
+
+export const BOSS = {
+  maxHp: 420,
+  killBonusScore: 1000,
+  chaseMinHpRatio: 0.68,
+  chaseDmgMult: 0.35,
+  stunnedDmgMult: 1.25,
+  minHitDmg: 2,
+  hitRadius: 46,
+  hitRadiusStunned: 54,
+  bumpRadius: 42,
+  surfaceDepthLimit: 0.45,
+  bumpDepthLimit: 0.35,
+  phase2Threshold: 0.66,
+  phase3Threshold: 0.33,
+  phaseSpeedStep: 0.22,
+  chaseInitY: 148,
+  chaseInitAttackCd: 2.8,
+  chaseAttackCdBase: 2.7,
+  chaseAttackCdRand: 1.1,
+  chaseWaveAngles: [-0.28, 0, 0.28],
+  chaseWaveVx: 210,
+  chaseWaveVy: 230,
+  chaseWaveRadius: 16,
+  chaseWaveLife: 4.5,
+  chaseDebrisVyBase: 215,
+  chaseDebrisVyRand: 45,
+  chaseDebrisRadius: 14,
+  chaseDebrisLife: 4.5,
+  chaseLungeWarnDur: 0.85,
+  chaseLungeSpeed: 520,
+  chaseActionRecovery: 0.7,
+  bossInitY: 170,
+  bossDirectAttackCd: 1.6,
+  bossFromTransitionAttackCd: 1.4,
+  attackCdBase: 2.5,
+  attackCdPhaseStep: 0.42,
+  attackCdMin: 1.35,
+  diveDur: 0.65,
+  ambushTrackDur: 1.5,
+  ambushTrackDurPhase3: 1.15,
+  ambushLockDur: 0.62,
+  breachDur: 0.55,
+  breachScale: 1.42,
+  breachHitRadius: 72,
+  breachWaveSpeed: 195,
+  breachWaveRadius: 13,
+  breachWaveLife: 3.5,
+  stunnedDur: 1.45,
+  waveInterval: 0.46,
+  waveIntervalPhase3: 0.34,
+  waveSpeedBase: 205,
+  waveSpeedPhaseStep: 18,
+  waveRadius: 14,
+  waveLife: 4.0,
+  lungeTrackCutoff: 0.35,
+  lungeWarnDur: 0.82,
+  lungeWarnDurPhase3: 0.65,
+  lungeSpeedBase: 520,
+  lungeSpeedPhaseStep: 55,
+  lungeDist: 920,
+  summonTriggerT: 0.25,
+  summonDur: 1.1
+};
+
+export const TIMINGS = {
+  initSpawnTimer: 0.9,
+  initObstacleTimer: 0.7,
+  initPickupTimer: 7.5,
+  initRiverPikeTimer: 3.2,
+  spawnIntervalBase: 1.45,
+  spawnIntervalRand: 0.9,
+  obstacleIntervalBase: 1.15,
+  obstacleIntervalRand: 0.75,
+  pickupIntervalBase: 8.5,
+  pickupIntervalRand: 4,
+  introStage1End: 2.8,
+  introStage2End: 4.3,
+  introStage3End: 6.3,
+  introEnd: 8.6,
+  defaultBannerDur: 2.2,
+  hitStopPhase2: 0.08,
+  hitStopPhase3: 0.1
+};

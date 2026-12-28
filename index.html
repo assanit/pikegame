@@ -1,33 +1,183 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="uk">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PikeGame — МЕГАЩУКА</title>
-  <link rel="canonical" href="./shchuka_game.html">
-  <meta http-equiv="refresh" content="0; url=./shchuka_game.html">
-  <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      height: 100%;
-      background: #0b1220;
-      color: #e2e8f0;
-      font-family: system-ui, -apple-system, sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-    }
-    a {
-      color: #38bdf8;
-    }
-  </style>
-  <script>
-    window.location.replace('./shchuka_game.html');
-  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>МЕГАЩУКА — Погоня по річці</title>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <p>Завантаження гри… Якщо перехід не відбувся автоматично, відкрийте <a href="./shchuka_game.html">МЕГАЩУКА</a>.</p>
+  <div id="app" class="app-root">
+    <!-- Main Game Frame -->
+    <div id="gameFrame" class="game-frame">
+      <canvas id="gameCanvas" class="game-canvas"></canvas>
+
+      <!-- Minimal Top Utility Bar (always unobtrusive) -->
+      <div id="topControls" class="top-controls">
+        <!-- Left HUD (gameplay only) -->
+        <div id="hudLeft" class="hud-left hidden">
+          <div id="hpBar" class="hud-pill"></div>
+          <div id="ammoBar" class="hud-pill"></div>
+          <div id="boostBadge" class="boost-badge hidden">СУПЕР-ЗАЛП!</div>
+        </div>
+
+        <!-- Center Progress / Boss Bar -->
+        <div id="hudCenter" class="hud-center hidden">
+          <!-- River progress -->
+          <div id="riverProgressWrap" class="river-progress-wrap">
+            <div class="river-progress-labels">
+              <span>РІЧКА</span>
+              <span id="progressPct" class="tabular-nums">0%</span>
+              <span>ОЗЕРО</span>
+            </div>
+            <div class="river-progress-track">
+              <div id="riverProgressFill" class="river-progress-fill" style="width:0%"></div>
+            </div>
+          </div>
+
+          <!-- Boss HP bar -->
+          <div id="bossBarWrap" class="boss-bar-wrap hidden">
+            <div class="boss-bar-labels">
+              <span id="bossName">ГІГАНТСЬКА ЩУКА</span>
+              <span id="bossPhaseTag" class="boss-phase-tag">ФАЗА 1</span>
+            </div>
+            <div class="boss-hp-track">
+              <div id="bossHpFill" class="boss-hp-fill" style="width:100%"></div>
+              <div class="boss-divider boss-divider-1"></div>
+              <div class="boss-divider boss-divider-2"></div>
+            </div>
+          </div>
+
+          <div id="scoreText" class="score-text">0</div>
+        </div>
+
+        <!-- Right Quick Buttons -->
+        <div class="quick-actions">
+          <button id="btnMute" type="button" title="Звук" class="btn-icon">
+            🔊
+          </button>
+          <button id="btnPause" type="button" title="Пауза" class="btn-icon btn-pause-icon hidden">
+            ❚❚
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Gameplay Touch / Quick Action Bar -->
+      <div id="bottomControls" class="bottom-controls hidden">
+        <div class="bottom-left-group">
+          <button id="btnAutoFire" type="button" class="btn-tool btn-autofire-on">
+            АВТО: ВКЛ
+          </button>
+          <button id="btnReload" type="button" class="btn-tool btn-reload">
+            ↻ ЗАРЯД
+          </button>
+        </div>
+        <div class="bottom-right-group">
+          <button id="btnFire" type="button" class="btn-fire hidden">
+            🔥 ВОГОНЬ
+          </button>
+          <button id="btnDash" type="button" class="btn-dash">
+            <span id="dashLabel">РИВОК!</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Cutscene Controls -->
+      <div id="cutsceneOverlay" class="cutscene-overlay hidden">
+        <div class="cutscene-skip-row">
+          <button id="btnSkipIntro" type="button" class="btn-skip">
+            ПРОПУСТИТИ ⏭
+          </button>
+        </div>
+        <div class="cutscene-caption-row">
+          <div id="cutsceneCaption" class="cutscene-caption"></div>
+        </div>
+      </div>
+
+      <!-- Title Overlay -->
+      <div id="titleOverlay" class="title-overlay">
+        <div class="title-header animate-float">
+          <span class="title-badge">
+            Рівень 1 • Прототип для Android
+          </span>
+          <h1 class="title-heading">
+            МЕГА<span class="title-accent">ЩУКА</span>
+          </h1>
+          <p class="title-sub">
+            Два рибалки, весла і помпова рушниця проти річкового монстра
+          </p>
+        </div>
+
+        <div class="title-actions">
+          <button id="btnPlay" type="button" class="btn-play animate-pulse-btn">
+            ▶ ПОЧАТИ ПОГОНЮ
+          </button>
+          <button id="btnStartBoss" type="button" class="btn-boss">
+            ⚔ ОДРАЗУ ДО БОСА (ОЗЕРО)
+          </button>
+          <div class="controls-card">
+            <div class="controls-card-title">Керування</div>
+            <div>📱 <b>Телефон:</b> тягни пальцем для човна • авто-постріл або «ВОГОНЬ» • «РИВОК!»</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • миша + клік (помпа) • Пробіл (ривок)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pauseOverlay" class="modal-overlay pause-overlay hidden">
+        <div class="pause-card">
+          <h2 class="pause-title">ПАУЗА</h2>
+          <button id="btnResume" type="button" class="btn-resume">
+            ▶ ПРОДОВЖИТИ
+          </button>
+          <button id="btnRestartPause" type="button" class="btn-restart-pause">
+            ↻ ПОЧАТИ ЗНОВУ
+          </button>
+          <button id="btnMenuPause" type="button" class="btn-menu-link">
+            На головну
+          </button>
+        </div>
+      </div>
+
+      <!-- End Overlay (Victory / Game Over) -->
+      <div id="endOverlay" class="modal-overlay end-overlay hidden">
+        <div class="end-card">
+          <div id="endEmoji" class="end-emoji">🏆</div>
+          <div>
+            <h2 id="endTitle" class="end-title end-title-victory">ПЕРЕМОГА!</h2>
+            <p id="endSubtitle" class="end-subtitle">Юшка буде королівською!</p>
+          </div>
+          <div class="end-stats-grid">
+            <div class="stat-box">
+              <div class="stat-label">РАХУНОК</div>
+              <div id="endScore" class="stat-value">0</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">ЗБИТО РИБ</div>
+              <div id="endKills" class="stat-value stat-value-kills">0</div>
+            </div>
+          </div>
+          <div class="end-actions">
+            <button id="btnRetry" type="button" class="btn-retry">
+              ↻ ГРАТИ ЗНОВУ
+            </button>
+            <button id="btnRetryBoss" type="button" class="btn-retry-boss hidden">
+              ⚔ ЩЕ РАЗ БОС
+            </button>
+            <button id="btnMenuEnd" type="button" class="btn-menu-link">
+              На головну
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stage Transition Banner -->
+      <div id="banner" class="stage-banner hidden">
+        <div id="bannerText" class="stage-banner-text"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
 </body>
 </html>
