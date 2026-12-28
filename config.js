@@ -8,6 +8,7 @@ export const MAX_HP = 5;
 export const MAG_SIZE = 8;
 export const SAVE_KEY = 'pikegame_save_v1';
 export const DEFAULT_DIFFICULTY = 'normal';
+export const GAME_VERSION = 'v2.1c';
 
 export const DIFFICULTIES = {
   easy: {
@@ -25,7 +26,8 @@ export const DIFFICULTIES = {
     spawnRateMult: 0.85,
     stunDur: 1.8,
     stunDmgMult: 1.35,
-    boatHpDelta: 1
+    boatHpDelta: 1,
+    maxArmor: 0
   },
   normal: {
     key: 'normal',
@@ -36,13 +38,14 @@ export const DIFFICULTIES = {
       pike: 30, // maps to spec's smallPike
       spitter: 40
     },
-    bossHp: 520,
+    bossHp: 580,
     riverBossHpFloor: 0.70,
-    speedMult: 1.0,
-    spawnRateMult: 1.0,
+    speedMult: 1.08,
+    spawnRateMult: 1.08,
     stunDur: 1.45,
     stunDmgMult: 1.25,
-    boatHpDelta: 0
+    boatHpDelta: 0,
+    maxArmor: 0
   },
   hard: {
     key: 'hard',
@@ -59,7 +62,8 @@ export const DIFFICULTIES = {
     spawnRateMult: 1.2,
     stunDur: 1.15,
     stunDmgMult: 1.2,
-    boatHpDelta: -1
+    boatHpDelta: -1,
+    maxArmor: 2
   }
 };
 
@@ -97,16 +101,12 @@ export const BOAT = {
   dragVelScale: 11,
   dragThumbResetDist: 130,
   dragThumbOffsetY: -58,
-  dashSpeed: 520,
-  dashDur: 0.22,
-  dashCd: 1.9,
-  dashInvuln: 0.34,
   hurtInvuln: 1.25,
   padRiver: 34,
   padLake: 32,
   minYChase: 250,
   minYBoss: 140,
-  maxYBottomPad: 96,
+  maxYBottomPad: 114,
   maxTilt: 0.24,
   tiltFactor: 0.00075,
   tiltLerp: 10,
@@ -116,6 +116,13 @@ export const BOAT = {
   pickupRadius: 24
 };
 
+export const DASH = {
+  speedMult: 2.0,
+  boostDur: 0.38,
+  invulnDur: 0.40,
+  cooldown: 1.9
+};
+
 export const WEAPON = {
   magSize: MAG_SIZE,
   bulletDamage: 10,
@@ -123,26 +130,17 @@ export const WEAPON = {
   fireCooldown: 0.18,
   reloadDur: 0.9,
   smallEnemyKnockback: 28,
-  boostReloadDur: 0.45,
-  boostDur: 7.0,
   pellets: 1,
-  boostPellets: 7,
   spread: 0,
-  boostSpread: 0.56,
   pelletDmg: 10,
-  boostPelletDmg: 11,
   pelletSpeed: 620,
-  boostPelletSpeed: 690,
   pelletRadius: 4.2,
-  boostPelletRadius: 5,
   pelletLife: 0.72,
   fireCd: 0.18,
-  boostFireCd: 0.3,
   muzzleOffset: 28,
   gunOffsetY: -14,
   muzzleTimer: 0.085,
   shake: 3.8,
-  boostShake: 5.5,
   autoAimMaxDist: 520,
   autoAimBossDist: 260,
   autoAimBossPriorityEnemyDist: 210
@@ -158,7 +156,6 @@ export const SPECIAL = {
     spitter: 18
   },
   chargePerBossHit: 1.5,
-  slideDashHitPadPx: 12,
   pickups: {
     ammoBox: { type: 'ammoBox', label: '+25% СПЕЦ', charge: 25, r: 18, color: '#f59e0b' },
     powderBarrel: { type: 'powderBarrel', label: '+30% СПЕЦ', charge: 30, r: 19, color: '#dc2626' },
@@ -260,7 +257,7 @@ export const PICKUPS = {
   vyBoss: 55,
   r: 17,
   healChanceWhenHurt: 0.55,
-  fullHpBonusScore: 100
+  armorChanceWhenFullHp: 0.40
 };
 
 export const BOSS = {

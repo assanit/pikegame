@@ -10,6 +10,7 @@ import {
   SPECIAL,
   BOSS,
   TIMINGS,
+  GAME_VERSION,
   getDifficultyConfig
 } from './config.js';
 import {
@@ -32,7 +33,6 @@ import {
   setCombatCallbacks,
   startReload,
   triggerDash,
-  processSlideDash,
   activateSpecial,
   getAutoAimAngle,
   fireShotgun,
@@ -67,9 +67,9 @@ const ctx = canvas.getContext('2d');
 const hudLeft = document.getElementById('hudLeft');
 const hudCenter = document.getElementById('hudCenter');
 const hpBar = document.getElementById('hpBar');
+const armorBar = document.getElementById('armorBar');
 const ammoBar = document.getElementById('ammoBar');
 const hudDifficultyBadge = document.getElementById('hudDifficultyBadge');
-const boostBadge = document.getElementById('boostBadge');
 const riverProgressWrap = document.getElementById('riverProgressWrap');
 const riverProgressFill = document.getElementById('riverProgressFill');
 const progressPct = document.getElementById('progressPct');
@@ -77,6 +77,7 @@ const bossBarWrap = document.getElementById('bossBarWrap');
 const bossHpFill = document.getElementById('bossHpFill');
 const bossPhaseTag = document.getElementById('bossPhaseTag');
 const scoreText = document.getElementById('scoreText');
+const btnFullscreen = document.getElementById('btnFullscreen');
 const btnMute = document.getElementById('btnMute');
 const btnPause = document.getElementById('btnPause');
 const bottomControls = document.getElementById('bottomControls');
@@ -91,6 +92,7 @@ const cutsceneOverlay = document.getElementById('cutsceneOverlay');
 const cutsceneCaption = document.getElementById('cutsceneCaption');
 const btnSkipIntro = document.getElementById('btnSkipIntro');
 const titleOverlay = document.getElementById('titleOverlay');
+const versionBadge = document.getElementById('versionBadge');
 const difficultyPicker = document.getElementById('difficultyPicker');
 const diffButtons = Array.from(difficultyPicker.querySelectorAll('.diff-btn'));
 const btnPlay = document.getElementById('btnPlay');
@@ -113,7 +115,47 @@ const banner = document.getElementById('banner');
 const bannerText = document.getElementById('bannerText');
 const rotateOverlay = document.getElementById('rotateOverlay');
 
-let slideDashHighlightTimer = null;
+versionBadge.textContent = GAME_VERSION;
+
+const FULLSCREEN_EXPAND_SVG =
+  '<svg class="btn-fullscreen-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+const FULLSCREEN_EXIT_SVG =
+  '<svg class="btn-fullscreen-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+
+function isFullscreenSupported() {
+  return Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+}
+
+function isCurrentlyFullscreen() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function syncFullscreenButton() {
+  if (!btnFullscreen) return;
+  if (!isFullscreenSupported()) {
+    btnFullscreen.classList.add('hidden');
+    return;
+  }
+  btnFullscreen.classList.remove('hidden');
+  const active = isCurrentlyFullscreen();
+  btnFullscreen.innerHTML = active ? FULLSCREEN_EXIT_SVG : FULLSCREEN_EXPAND_SVG;
+  const label = active ? 'Вийти з повного екрана' : 'На весь екран';
+  btnFullscreen.title = label;
+  btnFullscreen.setAttribute('aria-label', label);
+  btnFullscreen.setAttribute('aria-pressed', active ? 'true' : 'false');
+}
+
+function toggleFullscreen() {
+  if (!isFullscreenSupported()) return;
+  if (isCurrentlyFullscreen()) {
+    const exit = document.exitFullscreen?.() || document.webkitExitFullscreen?.();
+    if (exit && typeof exit.catch === 'function') exit.catch(() => {});
+  } else {
+    const el = document.documentElement;
+    const req = el.requestFullscreen?.() || el.webkitRequestFullscreen?.();
+    if (req && typeof req.catch === 'function') req.catch(() => {});
+  }
+}
 
 // HiDPI canvas setup
 function resizeCanvas() {
@@ -141,11 +183,7 @@ function hideBanner() {
 }
 
 function clearButtonVisualStates() {
-  if (slideDashHighlightTimer) {
-    clearTimeout(slideDashHighlightTimer);
-    slideDashHighlightTimer = null;
-  }
-  btnDash.classList.remove('is-pressed', 'is-slide-triggered');
+  btnDash.classList.remove('is-pressed', 'is-active-dash');
   btnFire.classList.remove('is-pressed', 'is-special-mode');
   btnSpecial.classList.remove('is-pressed', 'is-ready', 'is-active-special');
   btnSpecial.classList.add('is-charging');
@@ -153,17 +191,6 @@ function clearButtonVisualStates() {
   btnSpecial.style.setProperty('--special-pct', '0%');
   btnReload.classList.remove('is-locked');
   btnReload.disabled = false;
-}
-
-function flashSlideDashHighlight() {
-  if (slideDashHighlightTimer) {
-    clearTimeout(slideDashHighlightTimer);
-  }
-  btnDash.classList.add('is-slide-triggered');
-  slideDashHighlightTimer = setTimeout(() => {
-    btnDash.classList.remove('is-slide-triggered');
-    slideDashHighlightTimer = null;
-  }, 260);
 }
 
 function syncDifficultyUI() {
@@ -189,6 +216,8 @@ function updateFireButtonVisibility() {
 }
 
 function updateHUD() {
+  const diff = getDifficultyConfig(state.difficulty);
+
   // HP hearts
   let hpHtml = '';
   for (let i = 0; i < state.boat.maxHp; i++) {
@@ -196,6 +225,20 @@ function updateHUD() {
     hpHtml += `<span class="hp-heart${full ? '' : ' hp-heart-empty'}">❤️</span>`;
   }
   hpBar.innerHTML = hpHtml;
+
+  // Hard-mode exclusive overheal armor hearts (+ 💙💙)
+  if (diff.maxArmor > 0) {
+    let armorHtml = '<span class="armor-plus">+</span>';
+    for (let i = 0; i < diff.maxArmor; i++) {
+      const full = i < state.boat.armor;
+      armorHtml += `<span class="armor-heart${full ? '' : ' armor-heart-empty'}">💙</span>`;
+    }
+    armorBar.innerHTML = armorHtml;
+    armorBar.classList.remove('hidden');
+  } else {
+    armorBar.innerHTML = '';
+    armorBar.classList.add('hidden');
+  }
 
   // Ammo bar: switches to orange-gold buckshot shells during specialActive
   let ammoHtml = '';
@@ -244,13 +287,6 @@ function updateHUD() {
   btnReload.classList.toggle('is-locked', state.specialActive);
   btnReload.disabled = state.specialActive;
 
-  if (state.boat.boostTimer > 0) {
-    boostBadge.classList.remove('hidden');
-    boostBadge.textContent = `СУПЕР-ЗАЛП ${state.boat.boostTimer.toFixed(1)}с`;
-  } else {
-    boostBadge.classList.add('hidden');
-  }
-
   scoreText.textContent = `${state.score}`;
 
   if (state.mode === 'chase' || state.mode === 'transition') {
@@ -267,6 +303,7 @@ function updateHUD() {
     bossPhaseTag.textContent = `ФАЗА ${state.boss.phase}`;
   }
 
+  btnDash.classList.toggle('is-active-dash', state.boat.dashTimer > 0);
   if (state.boat.dashCd > 0) {
     dashLabel.textContent = `${state.boat.dashCd.toFixed(1)}с`;
     btnDash.classList.add('is-cooldown');
@@ -485,7 +522,7 @@ function updateIntro(dt) {
       SFX.reload();
       state.boss.scale = 1;
       state.boss.depth = 0;
-      spawnPopup(state.boat.x, state.boat.y - 52, 'БЕРУ ПОМПУ! ⚡', '#fca5a5', 18);
+      spawnPopup(state.boat.x, state.boat.y - 52, 'БЕРУ ПОМПУ!', '#fca5a5', 18);
       cutsceneCaption.textContent = '— Ах ти ж зубата! Я беру помпову, ти на весла — ЗА НЕЮ!';
     }
     state.boat.x += (W / 2 - state.boat.x) * dt * 6;
@@ -841,7 +878,7 @@ function setPaused(paused) {
   if (state.paused) {
     resetInput();
     btnFire.classList.remove('is-pressed');
-    btnDash.classList.remove('is-pressed', 'is-slide-triggered');
+    btnDash.classList.remove('is-pressed');
     btnSpecial.classList.remove('is-pressed');
     SFX.suspend();
   } else {
@@ -860,7 +897,7 @@ function handleAutoPause() {
   } else {
     resetInput();
     btnFire.classList.remove('is-pressed');
-    btnDash.classList.remove('is-pressed', 'is-slide-triggered');
+    btnDash.classList.remove('is-pressed');
     btnSpecial.classList.remove('is-pressed');
     SFX.suspend();
   }
@@ -944,7 +981,6 @@ canvas.addEventListener('pointerdown', (e) => {
       pointer.active = true;
       pointer.draggingBoat = true;
       pointer.boatPointerId = e.pointerId;
-      pointer.slideDashUsed = false;
       pointer.dragOffsetX = state.boat.x - pos.x;
       pointer.dragOffsetY = state.boat.y - pos.y;
       // Keep boat comfortably above thumb on narrow phones if dragged directly
@@ -973,25 +1009,14 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
-// Track pointermove on window so sliding the steering thumb onto #btnDash works despite implicit touch capture
+// Track pointermove on window for smooth continuous boat steering and desktop aim
 window.addEventListener('pointermove', (e) => {
   if (pointer.draggingBoat && e.pointerId === pointer.boatPointerId) {
-    let insideDash = false;
-    if (state.mode === 'chase' || state.mode === 'boss') {
-      const dashRect = btnDash.getBoundingClientRect();
-      const slide = processSlideDash(e.clientX, e.clientY, dashRect, SPECIAL.slideDashHitPadPx);
-      insideDash = slide.inside;
-      if (slide.triggered) {
-        flashSlideDashHighlight();
-      }
-    }
-    if (!insideDash) {
-      const pos = toGameCoords(e.clientX, e.clientY);
-      pointer.x = pos.x;
-      pointer.y = pos.y;
-      pointer.active = true;
-      pointer.moved = true;
-    }
+    const pos = toGameCoords(e.clientX, e.clientY);
+    pointer.x = pos.x;
+    pointer.y = pos.y;
+    pointer.active = true;
+    pointer.moved = true;
     return;
   }
 
@@ -1008,7 +1033,6 @@ function releasePointer(e) {
   if (e.pointerId === pointer.boatPointerId) {
     pointer.draggingBoat = false;
     pointer.boatPointerId = null;
-    pointer.slideDashUsed = false;
   }
   if (e.pointerId === pointer.firePointerId) {
     pointer.fireBtnDown = false;
@@ -1073,6 +1097,10 @@ btnRetry.addEventListener('click', () => (state.fromBossShortcut ? startBossDire
 btnRetryBoss.addEventListener('click', startBossDirectly);
 btnMenuEnd.addEventListener('click', goToMenu);
 
+btnFullscreen.addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', syncFullscreenButton);
+document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+
 btnMute.addEventListener('click', () => {
   const muted = SFX.setMuted(!SFX.muted);
   btnMute.textContent = muted ? '🔇' : '🔊';
@@ -1121,5 +1149,6 @@ btnDash.addEventListener('pointerdown', (e) => {
 // Initialize cleanly in menu
 goToMenu();
 syncDifficultyUI();
+syncFullscreenButton();
 checkMobileLandscape();
 requestAnimationFrame(loop);

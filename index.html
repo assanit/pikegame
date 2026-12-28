@@ -16,10 +16,12 @@
       <div id="topControls" class="top-controls">
         <!-- Left HUD (gameplay only) -->
         <div id="hudLeft" class="hud-left hidden">
-          <div id="hpBar" class="hud-pill"></div>
+          <div class="hp-armor-row">
+            <div id="hpBar" class="hud-pill"></div>
+            <div id="armorBar" class="hud-pill armor-pill hidden"></div>
+          </div>
           <div id="ammoBar" class="hud-pill"></div>
           <div id="hudDifficultyBadge" class="hud-difficulty-badge">Рибалка</div>
-          <div id="boostBadge" class="boost-badge hidden">СУПЕР-ЗАЛП!</div>
         </div>
 
         <!-- Center Progress / Boss Bar -->
@@ -54,10 +56,11 @@
 
         <!-- Right Quick Buttons -->
         <div class="quick-actions">
-          <button id="btnMute" type="button" title="Звук" class="btn-icon">
+          <button id="btnFullscreen" type="button" title="На весь екран" aria-label="На весь екран" class="btn-icon btn-fullscreen"></button>
+          <button id="btnMute" type="button" title="Звук" aria-label="Звук" class="btn-icon">
             🔊
           </button>
-          <button id="btnPause" type="button" title="Пауза" class="btn-icon btn-pause-icon hidden">
+          <button id="btnPause" type="button" title="Пауза" aria-label="Пауза" class="btn-icon btn-pause-icon hidden">
             ❚❚
           </button>
         </div>
@@ -100,6 +103,7 @@
 
       <!-- Title Overlay -->
       <div id="titleOverlay" class="title-overlay">
+        <div id="versionBadge" class="version-badge"></div>
         <div class="title-header animate-float">
           <span class="title-badge">
             Рівень 1 • Прототип для Android
@@ -114,9 +118,18 @@
 
         <div class="title-actions">
           <div id="difficultyPicker" class="difficulty-picker" role="group" aria-label="Рівень складності">
-            <button type="button" class="diff-btn" data-difficulty="easy">Новачок</button>
-            <button type="button" class="diff-btn is-active" data-difficulty="normal">Рибалка</button>
-            <button type="button" class="diff-btn" data-difficulty="hard">Хижак</button>
+            <button type="button" class="diff-btn" data-difficulty="easy">
+              <span class="diff-btn-name">Новачок</span>
+              <span class="diff-btn-meta">6 HP</span>
+            </button>
+            <button type="button" class="diff-btn is-active" data-difficulty="normal">
+              <span class="diff-btn-name">Рибалка</span>
+              <span class="diff-btn-meta">5 HP</span>
+            </button>
+            <button type="button" class="diff-btn" data-difficulty="hard">
+              <span class="diff-btn-name">Хижак</span>
+              <span class="diff-btn-meta diff-btn-meta-armor">4 HP • до 2 броні</span>
+            </button>
           </div>
           <button id="btnPlay" type="button" class="btn-play animate-pulse-btn">
             ▶ ПОЧАТИ ПОГОНЮ
@@ -126,8 +139,8 @@
           </button>
           <div class="controls-card">
             <div class="controls-card-title">Керування</div>
-            <div>📱 <b>Телефон:</b> лівий палець — човен • свайп/тап на «РИВОК!» зліва • «ВОГОНЬ» — 1 тап = 1 куля (утримання на «Картечі») • «СПЕЦ» — «Картеч» при 100%</div>
-            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — перезарядка • E — «Картеч» • Пробіл — ривок</div>
+            <div>📱 <b>Телефон:</b> лівий палець — човен • «РИВОК!» — буст ×2 і невразливість (далі за пальцем) • «ВОГОНЬ» — 1 тап = 1 куля (утримання на «Картечі») • «СПЕЦ» — «Картеч» при 100%</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — перезарядка • E — «Картеч» • Пробіл / Shift — ривок (×2 і невразливість)</div>
           </div>
         </div>
       </div>

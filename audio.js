@@ -79,7 +79,7 @@ export const SFX = {
     src.stop(t + dur + 0.02);
   },
 
-  shotgun(boost = false) {
+  shotgun() {
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
     // Fade previous shot bus quickly to avoid muddy overlap on rapid 0.18s taps
@@ -93,20 +93,11 @@ export const SFX = {
     bus.connect(this.ctx.destination);
     this._shotGain = bus;
 
-    if (boost) {
-      // Heavy boom
-      this._tone(170, 36, 0.2, 'sawtooth', 0.24, 0, bus);
-      this._noise(0.18, 1900, 'lowpass', 0.26, 0, 0.8, bus);
-      // Iconic chk-chk pump rack slightly after blast
-      this._noise(0.045, 2200, 'bandpass', 0.11, 0.15, 2.5, bus);
-      this._noise(0.055, 2900, 'bandpass', 0.12, 0.22, 3.0, bus);
-    } else {
-      // Crisp single-shot timings fit cleanly inside 0.18s fire cooldown
-      this._tone(135, 36, 0.13, 'sawtooth', 0.2, 0, bus);
-      this._noise(0.12, 1350, 'lowpass', 0.26, 0, 0.8, bus);
-      this._noise(0.035, 2200, 'bandpass', 0.1, 0.095, 2.5, bus);
-      this._noise(0.04, 2900, 'bandpass', 0.11, 0.135, 3.0, bus);
-    }
+    // Crisp single-shot timings fit cleanly inside 0.18s fire cooldown
+    this._tone(135, 36, 0.13, 'sawtooth', 0.2, 0, bus);
+    this._noise(0.12, 1350, 'lowpass', 0.26, 0, 0.8, bus);
+    this._noise(0.035, 2200, 'bandpass', 0.1, 0.095, 2.5, bus);
+    this._noise(0.04, 2900, 'bandpass', 0.11, 0.135, 3.0, bus);
   },
 
   reload() {
@@ -147,6 +138,18 @@ export const SFX = {
   pickup() {
     this._tone(520, 780, 0.1, 'triangle', 0.13);
     this._tone(780, 1040, 0.16, 'triangle', 0.13, 0.08);
+  },
+
+  armorPickup() {
+    this._tone(660, 880, 0.09, 'sine', 0.11, 0);
+    this._tone(990, 1320, 0.11, 'triangle', 0.11, 0.06);
+    this._tone(1320, 1560, 0.14, 'sine', 0.09, 0.12);
+  },
+
+  armorHit() {
+    this._tone(420, 180, 0.16, 'triangle', 0.17, 0);
+    this._tone(780, 310, 0.12, 'sine', 0.11, 0.01);
+    this._noise(0.11, 1400, 'bandpass', 0.14, 0, 2.2);
   },
 
   specialPickup() {

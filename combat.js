@@ -2,6 +2,7 @@ import {
   W,
   H,
   BOAT,
+  DASH,
   WEAPON,
   SPECIAL,
   ENEMIES,
@@ -46,7 +47,7 @@ export function startReload(force = false) {
   if (!force && state.specialActive) return false;
   if (b.reloading || (!force && b.ammo >= WEAPON.magSize)) return false;
   b.reloading = true;
-  b.reloadTimer = force ? b.reloadDur : (b.boostTimer > 0 ? WEAPON.boostReloadDur : b.reloadDur);
+  b.reloadTimer = b.reloadDur;
   SFX.reload();
   spawnPopup(b.x, b.y - 42, 'ЗАРЯД...', '#fde68a', 13);
   callbacks.onHudChange();
@@ -56,60 +57,15 @@ export function startReload(force = false) {
 export function triggerDash() {
   const b = state.boat;
   if (b.dashCd > 0 || b.dashTimer > 0) return false;
-  let dx = 0;
-  let dy = 0;
-  if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
-  if (keys['ArrowRight'] || keys['KeyD']) dx += 1;
-  if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
-  if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
-  if (dx === 0 && dy === 0) {
-    if (Math.hypot(b.vx, b.vy) > 20) {
-      dx = b.vx;
-      dy = b.vy;
-    } else if (Math.hypot(b.lastMoveDirX, b.lastMoveDirY) > 0.01) {
-      dx = b.lastMoveDirX;
-      dy = b.lastMoveDirY;
-    } else {
-      dx = 0;
-      dy = -1;
-    }
-  }
-  const len = Math.hypot(dx, dy) || 1;
-  b.dashDirX = dx / len;
-  b.dashDirY = dy / len;
-  b.dashTimer = BOAT.dashDur;
-  b.dashCd = BOAT.dashCd;
-  b.invuln = Math.max(b.invuln, BOAT.dashInvuln);
+  b.dashTimer = DASH.boostDur;
+  b.dashCd = DASH.cooldown;
+  b.invuln = Math.max(b.invuln, DASH.invulnDur);
   SFX.dash();
-  spawnSplash(b.x, b.y + 18, 14, 150, '#e0f7ff', 4.5);
+  spawnSplash(b.x, b.y + 18, 16, 165, '#bae6fd', 4.8);
+  spawnRipple(b.x, b.y + 14, 10, 52, 'rgba(186, 230, 253, 0.85)', 3);
   spawnPopup(b.x, b.y - 40, 'РИВОК!', '#67e8f9', 14);
+  callbacks.onHudChange();
   return true;
-}
-
-export function isPointInExpandedRect(x, y, rect, pad = SPECIAL.slideDashHitPadPx) {
-  if (!rect || rect.width <= 0 || rect.height <= 0) return false;
-  return (
-    x >= rect.left - pad &&
-    x <= rect.right + pad &&
-    y >= rect.top - pad &&
-    y <= rect.bottom + pad
-  );
-}
-
-export function processSlideDash(clientX, clientY, dashRect, pad = SPECIAL.slideDashHitPadPx) {
-  const inside = isPointInExpandedRect(clientX, clientY, dashRect, pad);
-  if (!inside) {
-    pointer.slideDashUsed = false;
-    return { inside: false, triggered: false };
-  }
-  if (pointer.slideDashUsed) {
-    return { inside: true, triggered: false };
-  }
-  pointer.slideDashUsed = true;
-  if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-    return { inside: true, triggered: triggerDash() };
-  }
-  return { inside: true, triggered: false };
 }
 
 export function activateSpecial() {
@@ -193,7 +149,6 @@ export function fireShotgun(forceAngle = null) {
         r: cfg.pelletRadius,
         dmg: cfg.pelletDamage,
         life: cfg.pelletLife,
-        boost: true,
         buckshot: true,
         shotId
       });
@@ -251,25 +206,19 @@ export function fireShotgun(forceAngle = null) {
     return false;
   }
 
-  const isBoost = b.boostTimer > 0;
-  const pellets = isBoost ? WEAPON.boostPellets : WEAPON.pelletsPerShot;
-  const spread = isBoost ? WEAPON.boostSpread : 0;
-  const dmg = isBoost ? WEAPON.boostPelletDmg : WEAPON.bulletDamage;
-  const speed = isBoost ? WEAPON.boostPelletSpeed : WEAPON.pelletSpeed;
+  const pellets = WEAPON.pelletsPerShot;
+  const speed = WEAPON.pelletSpeed;
+  const dmg = WEAPON.bulletDamage;
 
   for (let i = 0; i < pellets; i++) {
-    const t = pellets === 1 ? 0 : i / (pellets - 1) - 0.5;
-    const jitter = pellets === 1 ? 0 : (Math.random() - 0.5) * 0.045;
-    const a = angle + t * spread + jitter;
     state.bullets.push({
       x: muzzleX,
       y: muzzleY,
-      vx: Math.cos(a) * speed,
-      vy: Math.sin(a) * speed,
-      r: isBoost ? WEAPON.boostPelletRadius : WEAPON.pelletRadius,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: WEAPON.pelletRadius,
       dmg,
       life: WEAPON.pelletLife,
-      boost: isBoost,
       buckshot: false
     });
   }
@@ -296,7 +245,7 @@ export function fireShotgun(forceAngle = null) {
       vx: Math.cos(a) * (40 + Math.random() * 60),
       vy: Math.sin(a) * (40 + Math.random() * 60),
       r: 5 + Math.random() * 5,
-      color: isBoost ? '#fef08a' : 'rgba(240,245,250,0.8)',
+      color: 'rgba(240,245,250,0.8)',
       life: 0,
       dur: 0.25 + Math.random() * 0.15,
       gravity: -30
@@ -304,12 +253,12 @@ export function fireShotgun(forceAngle = null) {
   }
 
   b.ammo -= 1;
-  b.fireCd = isBoost ? WEAPON.boostFireCd : WEAPON.fireCooldown;
+  b.fireCd = WEAPON.fireCooldown;
   b.recoil = 1;
   b.pumpAnim = 1;
   b.muzzleTimer = WEAPON.muzzleTimer;
-  state.shake = Math.max(state.shake, isBoost ? WEAPON.boostShake : WEAPON.shake);
-  SFX.shotgun(isBoost);
+  state.shake = Math.max(state.shake, WEAPON.shake);
+  SFX.shotgun();
 
   if (b.ammo <= 0) {
     startReload();
@@ -322,6 +271,18 @@ export function fireShotgun(forceAngle = null) {
 export function damageBoat(amount = 1, sourceText = '') {
   const b = state.boat;
   if (b.invuln > 0 || state.mode === 'victory' || state.mode === 'gameover') return;
+  if (b.armor > 0) {
+    b.armor = Math.max(0, b.armor - 1);
+    b.invuln = BOAT.hurtInvuln;
+    state.shake = Math.max(state.shake, 8);
+    state.flashAlpha = 0.22;
+    SFX.armorHit();
+    spawnSplash(b.x, b.y, 16, 165, '#22d3ee', 4.5);
+    spawnRipple(b.x, b.y, 10, 56, 'rgba(34, 211, 238, 0.85)', 3);
+    spawnPopup(b.x, b.y - 44, 'БРОНЯ!', '#22d3ee', 18);
+    callbacks.onHudChange();
+    return;
+  }
   b.hp = Math.max(0, b.hp - amount);
   b.invuln = BOAT.hurtInvuln;
   state.shake = Math.max(state.shake, 11);
@@ -384,11 +345,20 @@ export function spawnObstacle() {
   }
 }
 
-export function spawnPickup(x = null, y = -30, forceType = null) {
+export function spawnPickup(x = null, y = -30, { bypassChance = false } = {}) {
+  const diff = getDifficultyConfig(state.difficulty);
+  const needsHp = state.boat.hp < state.boat.maxHp;
+  const needsArmor = state.boat.armor < diff.maxArmor;
+  if (!needsHp && !needsArmor) return null;
+  if (!bypassChance) {
+    const chance = needsHp ? PICKUPS.healChanceWhenHurt : PICKUPS.armorChanceWhenFullHp;
+    if (Math.random() >= chance) return null;
+  }
   const bounds = getRiverBounds(Math.max(40, y));
   const px = x !== null ? x : bounds.left + 48 + Math.random() * Math.max(60, bounds.right - bounds.left - 96);
-  const type = forceType || (state.boat.hp < state.boat.maxHp && Math.random() < PICKUPS.healChanceWhenHurt ? 'heal' : 'boost');
-  state.pickups.push({ type, x: px, y, vy: PICKUPS.vyChase, r: PICKUPS.r, bob: Math.random() * 6 });
+  const pickup = { type: 'heal', x: px, y, vy: PICKUPS.vyChase, r: PICKUPS.r, bob: Math.random() * 6 };
+  state.pickups.push(pickup);
+  return pickup;
 }
 
 // =========================================================================
@@ -403,7 +373,6 @@ export function updateBoat(dt) {
   if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - dt * 6);
   if (b.muzzleTimer > 0) b.muzzleTimer -= dt;
   if (b.dashCd > 0) b.dashCd = Math.max(0, b.dashCd - dt);
-  if (b.boostTimer > 0) b.boostTimer = Math.max(0, b.boostTimer - dt);
 
   if (b.reloading) {
     b.reloadTimer -= dt;
@@ -415,23 +384,20 @@ export function updateBoat(dt) {
     }
   }
 
+  // Dodge-boost state: player keeps full steering control with x2 speed/responsiveness
+  const isDashing = b.dashTimer > 0;
+  if (b.dashTimer > 0) b.dashTimer = Math.max(0, b.dashTimer - dt);
+  const speedMult = isDashing ? DASH.speedMult : 1;
+
   // Boat movement
-  if (b.dashTimer > 0) {
-    b.dashTimer -= dt;
-    b.vx = b.dashDirX * BOAT.dashSpeed;
-    b.vy = b.dashDirY * BOAT.dashSpeed;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    if (Math.random() < 0.7) {
-      spawnRipple(b.x, b.y + 18, 6, 36, 'rgba(186,230,253,0.65)', 2.5);
-    }
-  } else if (pointer.draggingBoat) {
+  if (pointer.draggingBoat) {
     const tx = pointer.x + pointer.dragOffsetX;
     const ty = pointer.y + pointer.dragOffsetY;
-    b.vx = (tx - b.x) * BOAT.dragVelScale;
-    b.vy = (ty - b.y) * BOAT.dragVelScale;
-    b.x += (tx - b.x) * Math.min(1, dt * BOAT.dragLerp);
-    b.y += (ty - b.y) * Math.min(1, dt * BOAT.dragLerp);
+    const lerpFactor = Math.min(1, dt * BOAT.dragLerp * speedMult);
+    b.vx = (tx - b.x) * BOAT.dragVelScale * speedMult;
+    b.vy = (ty - b.y) * BOAT.dragVelScale * speedMult;
+    b.x += (tx - b.x) * lerpFactor;
+    b.y += (ty - b.y) * lerpFactor;
   } else {
     let mx = 0;
     let my = 0;
@@ -443,8 +409,10 @@ export function updateBoat(dt) {
       mx *= 0.707;
       my *= 0.707;
     }
-    b.vx += (mx * BOAT.speed - b.vx) * Math.min(1, dt * BOAT.accelLerp);
-    b.vy += (my * BOAT.speed - b.vy) * Math.min(1, dt * BOAT.accelLerp);
+    const moveSpeed = BOAT.speed * speedMult;
+    const accel = BOAT.accelLerp * (isDashing ? DASH.speedMult : 1);
+    b.vx += (mx * moveSpeed - b.vx) * Math.min(1, dt * accel);
+    b.vy += (my * moveSpeed - b.vy) * Math.min(1, dt * accel);
     b.x += b.vx * dt;
     b.y += b.vy * dt;
   }
@@ -459,24 +427,19 @@ export function updateBoat(dt) {
   const minY = state.mode === 'boss' ? BOAT.minYBoss : BOAT.minYChase;
   b.y = Math.max(minY, Math.min(H - BOAT.maxYBottomPad, b.y));
 
-  // Track last meaningful movement vector for slide-dash; prevent post-dash rubber-banding
-  if (b.dashTimer > 0 && pointer.draggingBoat) {
-    pointer.dragOffsetX = b.x - pointer.x;
-    pointer.dragOffsetY = b.y - pointer.y;
-  } else if (b.dashTimer <= 0) {
-    const vLen = Math.hypot(b.vx, b.vy);
-    if (vLen > 25) {
-      b.lastMoveDirX = b.vx / vLen;
-      b.lastMoveDirY = b.vy / vLen;
-    }
-  }
-
   // Dynamic tilt & rowing cadence
   const targetTilt = Math.max(-BOAT.maxTilt, Math.min(BOAT.maxTilt, b.vx * BOAT.tiltFactor));
   b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * BOAT.tiltLerp);
-  b.oarPhase += dt * (5.8 + Math.hypot(b.vx, b.vy) * 0.015);
+  b.oarPhase += dt * ((isDashing ? 12.5 : 5.8) + Math.hypot(b.vx, b.vy) * 0.015);
 
-  if (Math.random() < dt * 11) {
+  if (isDashing) {
+    if (Math.random() < dt * 28) {
+      spawnRipple(b.x + (Math.random() - 0.5) * 14, b.y + 24, 6, 38, 'rgba(186,230,253,0.72)', 2.4);
+    }
+    if (Math.random() < dt * 22) {
+      spawnSplash(b.x + (Math.random() - 0.5) * 16, b.y + 26, 2, 90, '#e0f7ff', 3.2);
+    }
+  } else if (Math.random() < dt * 11) {
     spawnRipple(b.x + (Math.random() - 0.5) * 10, b.y + 30, 5, 28, 'rgba(255,255,255,0.42)', 1.8);
   }
 
@@ -751,23 +714,28 @@ export function updateObstacles(dt, scrollSpeed) {
 
 export function updatePickups(dt) {
   const b = state.boat;
+  const diff = getDifficultyConfig(state.difficulty);
   for (let i = state.pickups.length - 1; i >= 0; i--) {
     const p = state.pickups[i];
     p.y += (state.mode === 'boss' ? PICKUPS.vyBoss : p.vy) * dt;
     p.bob += dt * 5;
     if (Math.hypot(p.x - b.x, p.y - b.y) < p.r + BOAT.pickupRadius) {
-      SFX.pickup();
-      if (p.type === 'heal') {
-        if (b.hp < b.maxHp) b.hp += 1;
-        else state.score += PICKUPS.fullHpBonusScore;
-        spawnPopup(p.x, p.y, '+1 ЖИТТЯ ❤️', '#86efac', 16);
+      if (b.hp < b.maxHp) {
+        b.hp = Math.min(b.maxHp, b.hp + 1);
+        SFX.pickup();
+        spawnSplash(p.x, p.y, 12, 130, '#86efac', 4);
+        spawnPopup(p.x, p.y, '+1 HP', '#86efac', 16);
+      } else if (b.armor < diff.maxArmor) {
+        b.armor = Math.min(diff.maxArmor, b.armor + 1);
+        SFX.armorPickup();
+        spawnSplash(p.x, p.y, 14, 140, '#22d3ee', 4.2);
+        spawnRipple(p.x, p.y, 8, 44, 'rgba(34, 211, 238, 0.85)', 2.5);
+        spawnPopup(p.x, p.y, '+1 БРОНЯ', '#67e8f9', 16);
       } else {
-        b.boostTimer = WEAPON.boostDur;
-        b.ammo = WEAPON.magSize;
-        b.reloading = false;
-        spawnPopup(p.x, p.y, 'СУПЕР-ЗАЛП! 🔥', '#fde047', 16);
+        SFX.pickup();
       }
       state.pickups.splice(i, 1);
+      callbacks.onHudChange();
       continue;
     }
     if (p.y > H + 60) state.pickups.splice(i, 1);
@@ -969,7 +937,7 @@ export function drawPickups(ctx) {
     ctx.arc(0, 0, 21 + Math.sin(p.bob * 1.3) * 2, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = p.type === 'heal' ? '#16a34a' : '#d97706';
+    ctx.fillStyle = '#16a34a';
     ctx.strokeStyle = '#fef3c7';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -981,7 +949,7 @@ export function drawPickups(ctx) {
     ctx.font = 'bold 18px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(p.type === 'heal' ? '+' : '⚡', 0, 1);
+    ctx.fillText('+', 0, 1);
     ctx.restore();
   }
 }
@@ -1035,13 +1003,24 @@ export function drawBoatAndFishermen(ctx) {
 
   const isIntroCalm = state.mode === 'intro' && state.introT < TIMINGS.introStage3End;
 
-  // Dash aura
+  // Dash dodge-boost shimmer aura & stern foam glow
   if (b.dashTimer > 0) {
-    ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
-    ctx.lineWidth = 4;
+    const shimmer = 0.52 + Math.sin(state.time * 42) * 0.24;
+    ctx.save();
+    ctx.strokeStyle = `rgba(224, 247, 255, ${shimmer.toFixed(2)})`;
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
     ctx.ellipse(0, 2, 34, 48, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-14, 34);
+    ctx.lineTo(-18, 52 + (state.time * 60) % 10);
+    ctx.moveTo(14, 34);
+    ctx.lineTo(18, 52 + ((state.time * 60) + 5) % 10);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Water shadow
@@ -1067,6 +1046,17 @@ export function drawBoatAndFishermen(ctx) {
       ctx.beginPath();
       ctx.ellipse(side * 38, 9, 9, 4.5, 0.25 * side, 0, Math.PI * 2);
       ctx.fill();
+      if (b.dashTimer > 0) {
+        ctx.strokeStyle = 'rgba(224, 247, 255, 0.92)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(side * 34, 8);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(side * 38, 9, 10, 5.5, 0.25 * side, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     });
   } else {
@@ -1111,6 +1101,32 @@ export function drawBoatAndFishermen(ctx) {
   ctx.quadraticCurveTo(-19, -14, 0, -35);
   ctx.closePath();
   ctx.fill();
+
+  // Subtle inner gunwale glint during dodge-boost (kept inside hull so armor outline stays crisp)
+  if (b.dashTimer > 0) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(224, 247, 255, 0.72)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Cyan overheal armor hull outline (Hard mode, stays vivid during dash shimmer)
+  if (b.armor > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#22d3ee';
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = 7;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -44);
+    ctx.quadraticCurveTo(26, -18, 24, 30);
+    ctx.quadraticCurveTo(0, 42, -24, 30);
+    ctx.quadraticCurveTo(-26, -18, 0, -44);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Wooden benches
   ctx.fillStyle = '#7c3f16';
@@ -1166,7 +1182,7 @@ export function drawBoatAndFishermen(ctx) {
 
     // Muzzle flash!
     if (b.muzzleTimer > 0) {
-      ctx.fillStyle = b.boostTimer > 0 ? '#fde047' : '#fef08a';
+      ctx.fillStyle = state.specialActive ? '#fb923c' : '#fef08a';
       ctx.beginPath();
       ctx.moveTo(0, -28);
       ctx.lineTo(-11, -46);
@@ -1299,8 +1315,8 @@ export function drawBulletsAndEffects(ctx) {
       ctx.arc(bul.x, bul.y, bul.r * 0.55, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.fillStyle = bul.boost ? '#fde047' : '#fef9c3';
-      ctx.shadowColor = bul.boost ? '#f59e0b' : '#ffffff';
+      ctx.fillStyle = '#fef9c3';
+      ctx.shadowColor = '#ffffff';
       ctx.shadowBlur = 6;
       ctx.beginPath();
       ctx.arc(bul.x, bul.y, bul.r, 0, Math.PI * 2);

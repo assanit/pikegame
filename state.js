@@ -80,6 +80,7 @@ export function createBoatState(yRatio = BOAT.startYRatio, diffKey = DEFAULT_DIF
     angle: 0,
     hp: maxHp,
     maxHp,
+    armor: 0,
     invuln: 0,
     ammo: WEAPON.magSize,
     reloading: false,
@@ -92,11 +93,6 @@ export function createBoatState(yRatio = BOAT.startYRatio, diffKey = DEFAULT_DIF
     oarPhase: 0,
     dashTimer: 0,
     dashCd: 0,
-    dashDirX: 0,
-    dashDirY: -1,
-    lastMoveDirX: 0,
-    lastMoveDirY: -1,
-    boostTimer: 0, // rapid / super spread powerup
     muzzleTimer: 0
   };
 }
@@ -226,7 +222,6 @@ export const pointer = {
   boatPointerId: null,
   dragOffsetX: 0,
   dragOffsetY: 0,
-  slideDashUsed: false,
   dashPointerId: null,
   fireBtnDown: false,
   firePointerId: null,
@@ -242,7 +237,6 @@ export function resetInput() {
   pointer.downId = null;
   pointer.draggingBoat = false;
   pointer.boatPointerId = null;
-  pointer.slideDashUsed = false;
   pointer.dashPointerId = null;
   pointer.fireBtnDown = false;
   pointer.firePointerId = null;
