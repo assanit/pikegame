@@ -3,6 +3,7 @@ import {
   H,
   BOAT,
   WEAPON,
+  SPECIAL,
   ENEMIES,
   OBSTACLES,
   PICKUPS,
@@ -15,6 +16,8 @@ import {
   keys,
   pointer,
   getRiverBounds,
+  addSpecialCharge,
+  getNextSpecialSpawnDelay,
   spawnPopup,
   spawnRipple,
   spawnSplash
@@ -27,6 +30,8 @@ const callbacks = {
   onBanner: () => {}
 };
 
+let nextShotId = 0;
+
 export function setCombatCallbacks({ onHudChange, onEnd, onBanner } = {}) {
   if (typeof onHudChange === 'function') callbacks.onHudChange = onHudChange;
   if (typeof onEnd === 'function') callbacks.onEnd = onEnd;
@@ -36,18 +41,21 @@ export function setCombatCallbacks({ onHudChange, onEnd, onBanner } = {}) {
 // =========================================================================
 // COMBAT ACTIONS
 // =========================================================================
-export function startReload() {
+export function startReload(force = false) {
   const b = state.boat;
-  if (b.reloading || b.ammo >= WEAPON.magSize) return;
+  if (!force && state.specialActive) return false;
+  if (b.reloading || (!force && b.ammo >= WEAPON.magSize)) return false;
   b.reloading = true;
-  b.reloadTimer = b.boostTimer > 0 ? WEAPON.boostReloadDur : b.reloadDur;
+  b.reloadTimer = force ? b.reloadDur : (b.boostTimer > 0 ? WEAPON.boostReloadDur : b.reloadDur);
   SFX.reload();
   spawnPopup(b.x, b.y - 42, 'ЗАРЯД...', '#fde68a', 13);
+  callbacks.onHudChange();
+  return true;
 }
 
 export function triggerDash() {
   const b = state.boat;
-  if (b.dashCd > 0 || b.dashTimer > 0) return;
+  if (b.dashCd > 0 || b.dashTimer > 0) return false;
   let dx = 0;
   let dy = 0;
   if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
@@ -55,9 +63,12 @@ export function triggerDash() {
   if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
   if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
   if (dx === 0 && dy === 0) {
-    if (Math.abs(b.vx) > 20 || Math.abs(b.vy) > 20) {
+    if (Math.hypot(b.vx, b.vy) > 20) {
       dx = b.vx;
       dy = b.vy;
+    } else if (Math.hypot(b.lastMoveDirX, b.lastMoveDirY) > 0.01) {
+      dx = b.lastMoveDirX;
+      dy = b.lastMoveDirY;
     } else {
       dx = 0;
       dy = -1;
@@ -72,6 +83,56 @@ export function triggerDash() {
   SFX.dash();
   spawnSplash(b.x, b.y + 18, 14, 150, '#e0f7ff', 4.5);
   spawnPopup(b.x, b.y - 40, 'РИВОК!', '#67e8f9', 14);
+  return true;
+}
+
+export function isPointInExpandedRect(x, y, rect, pad = SPECIAL.slideDashHitPadPx) {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+  return (
+    x >= rect.left - pad &&
+    x <= rect.right + pad &&
+    y >= rect.top - pad &&
+    y <= rect.bottom + pad
+  );
+}
+
+export function processSlideDash(clientX, clientY, dashRect, pad = SPECIAL.slideDashHitPadPx) {
+  const inside = isPointInExpandedRect(clientX, clientY, dashRect, pad);
+  if (!inside) {
+    pointer.slideDashUsed = false;
+    return { inside: false, triggered: false };
+  }
+  if (pointer.slideDashUsed) {
+    return { inside: true, triggered: false };
+  }
+  pointer.slideDashUsed = true;
+  if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
+    return { inside: true, triggered: triggerDash() };
+  }
+  return { inside: true, triggered: false };
+}
+
+export function activateSpecial() {
+  if (state.mode !== 'chase' && state.mode !== 'boss') return false;
+  if (state.paused || state.specialActive || state.specialCharge < SPECIAL.maxCharge) return false;
+
+  const b = state.boat;
+  b.reloading = false;
+  b.reloadTimer = 0;
+  b.fireCd = 0;
+
+  state.specialActive = true;
+  state.specialAmmo = SPECIAL.specialMagSize;
+  state.specialCharge = 0;
+  state.specialWasReady = false;
+  state.shake = Math.max(state.shake, SPECIAL.buckshot.shake);
+
+  SFX.specialActivate();
+  spawnRipple(b.x, b.y, 12, 68, 'rgba(251, 191, 36, 0.85)', 3.5);
+  spawnSplash(b.x, b.y - 8, 14, 150, '#fde047', 4.5);
+  spawnPopup(b.x, b.y - 48, `КАРТЕЧ ×${SPECIAL.specialMagSize}! 🔥`, '#fde047', 17);
+  callbacks.onHudChange();
+  return true;
 }
 
 export function getAutoAimAngle() {
@@ -111,20 +172,90 @@ export function getAutoAimAngle() {
 export function fireShotgun(forceAngle = null) {
   const b = state.boat;
   if (b.fireCd > 0 || b.reloading) return false;
+
+  const angle = forceAngle !== null ? forceAngle : b.gunAngle;
+  const muzzleX = b.x + Math.cos(angle) * WEAPON.muzzleOffset;
+  const muzzleY = b.y + WEAPON.gunOffsetY + Math.sin(angle) * WEAPON.muzzleOffset;
+
+  // Special mode: fixed-ammo buckshot cone ("Картеч") without consuming normal mag
+  if (state.specialActive && state.specialAmmo > 0) {
+    const cfg = SPECIAL.buckshot;
+    const shotId = ++nextShotId;
+    for (let i = 0; i < cfg.pelletsPerShot; i++) {
+      const t = cfg.pelletsPerShot === 1 ? 0 : i / (cfg.pelletsPerShot - 1) - 0.5;
+      const jitter = (Math.random() - 0.5) * 0.035;
+      const a = angle + t * cfg.spreadRad + jitter;
+      state.bullets.push({
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(a) * cfg.pelletSpeed,
+        vy: Math.sin(a) * cfg.pelletSpeed,
+        r: cfg.pelletRadius,
+        dmg: cfg.pelletDamage,
+        life: cfg.pelletLife,
+        boost: true,
+        buckshot: true,
+        shotId
+      });
+    }
+
+    const ejAngle = angle + Math.PI / 2 + (Math.random() - 0.5) * 0.3;
+    state.shells.push({
+      x: b.x + Math.cos(angle) * 8,
+      y: b.y + WEAPON.gunOffsetY + Math.sin(angle) * 8,
+      vx: Math.cos(ejAngle) * (90 + Math.random() * 45),
+      vy: Math.sin(ejAngle) * (65 + Math.random() * 35) - 42,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() > 0.5 ? 1 : -1) * 16,
+      life: 0.6,
+      special: true
+    });
+
+    for (let i = 0; i < 6; i++) {
+      const a = angle + (Math.random() - 0.5) * 0.85;
+      state.particles.push({
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(a) * (50 + Math.random() * 85),
+        vy: Math.sin(a) * (50 + Math.random() * 85),
+        r: 5.5 + Math.random() * 5,
+        color: i % 2 === 0 ? '#fde047' : 'rgba(251, 146, 60, 0.85)',
+        life: 0,
+        dur: 0.25 + Math.random() * 0.16,
+        gravity: -35
+      });
+    }
+
+    state.specialAmmo -= 1;
+    b.fireCd = cfg.fireCooldown;
+    b.recoil = 1;
+    b.pumpAnim = 1;
+    b.muzzleTimer = WEAPON.muzzleTimer;
+    state.shake = Math.max(state.shake, cfg.shake);
+    SFX.buckshotFire();
+
+    if (state.specialAmmo <= 0) {
+      state.specialActive = false;
+      state.specialAmmo = 0;
+      state.specialCharge = 0;
+      state.specialWasReady = false;
+      startReload(true);
+    } else {
+      callbacks.onHudChange();
+    }
+    return true;
+  }
+
   if (b.ammo <= 0) {
     startReload();
     return false;
   }
 
-  const angle = forceAngle !== null ? forceAngle : b.gunAngle;
   const isBoost = b.boostTimer > 0;
   const pellets = isBoost ? WEAPON.boostPellets : WEAPON.pelletsPerShot;
   const spread = isBoost ? WEAPON.boostSpread : 0;
   const dmg = isBoost ? WEAPON.boostPelletDmg : WEAPON.bulletDamage;
   const speed = isBoost ? WEAPON.boostPelletSpeed : WEAPON.pelletSpeed;
-
-  const muzzleX = b.x + Math.cos(angle) * WEAPON.muzzleOffset;
-  const muzzleY = b.y + WEAPON.gunOffsetY + Math.sin(angle) * WEAPON.muzzleOffset;
 
   for (let i = 0; i < pellets; i++) {
     const t = pellets === 1 ? 0 : i / (pellets - 1) - 0.5;
@@ -138,7 +269,8 @@ export function fireShotgun(forceAngle = null) {
       r: isBoost ? WEAPON.boostPelletRadius : WEAPON.pelletRadius,
       dmg,
       life: WEAPON.pelletLife,
-      boost: isBoost
+      boost: isBoost,
+      buckshot: false
     });
   }
 
@@ -151,7 +283,8 @@ export function fireShotgun(forceAngle = null) {
     vy: Math.sin(ejAngle) * (60 + Math.random() * 35) - 40,
     rot: Math.random() * Math.PI * 2,
     vrot: (Math.random() > 0.5 ? 1 : -1) * 14,
-    life: 0.55
+    life: 0.55,
+    special: false
   });
 
   // Gunsmoke puffs
@@ -180,6 +313,8 @@ export function fireShotgun(forceAngle = null) {
 
   if (b.ammo <= 0) {
     startReload();
+  } else {
+    callbacks.onHudChange();
   }
   return true;
 }
@@ -276,6 +411,7 @@ export function updateBoat(dt) {
       b.reloading = false;
       b.ammo = WEAPON.magSize;
       SFX.reload();
+      callbacks.onHudChange();
     }
   }
 
@@ -323,6 +459,18 @@ export function updateBoat(dt) {
   const minY = state.mode === 'boss' ? BOAT.minYBoss : BOAT.minYChase;
   b.y = Math.max(minY, Math.min(H - BOAT.maxYBottomPad, b.y));
 
+  // Track last meaningful movement vector for slide-dash; prevent post-dash rubber-banding
+  if (b.dashTimer > 0 && pointer.draggingBoat) {
+    pointer.dragOffsetX = b.x - pointer.x;
+    pointer.dragOffsetY = b.y - pointer.y;
+  } else if (b.dashTimer <= 0) {
+    const vLen = Math.hypot(b.vx, b.vy);
+    if (vLen > 25) {
+      b.lastMoveDirX = b.vx / vLen;
+      b.lastMoveDirY = b.vy / vLen;
+    }
+  }
+
   // Dynamic tilt & rowing cadence
   const targetTilt = Math.max(-BOAT.maxTilt, Math.min(BOAT.maxTilt, b.vx * BOAT.tiltFactor));
   b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * BOAT.tiltLerp);
@@ -332,16 +480,28 @@ export function updateBoat(dt) {
     spawnRipple(b.x + (Math.random() - 0.5) * 10, b.y + 30, 5, 28, 'rgba(255,255,255,0.42)', 1.8);
   }
 
-  // Aiming only — v2.1a firing is strictly edge-triggered via pointerdown handlers
+  // Aiming
   if (!state.isTouch && pointer.active && !pointer.draggingBoat && pointer.moved) {
     b.gunAngle = Math.atan2(pointer.y - (b.y + WEAPON.gunOffsetY), pointer.x - b.x);
   } else {
     b.gunAngle = getAutoAimAngle();
   }
+
+  // Hold-to-fire is enabled ONLY during active buckshot special ("Картеч")
+  if (state.specialActive && state.specialAmmo > 0 && (state.mode === 'chase' || state.mode === 'boss')) {
+    if (pointer.fireBtnDown) {
+      fireShotgun(getAutoAimAngle());
+    } else if (!state.isTouch && pointer.down && !pointer.draggingBoat) {
+      fireShotgun(b.gunAngle);
+    }
+  }
 }
 
 export function updateBullets(dt) {
   const diff = getDifficultyConfig(state.difficulty);
+  const pendingEnemyKnockbacks = [];
+  let pendingBossNudge = null;
+
   for (let i = state.bullets.length - 1; i >= 0; i--) {
     const bul = state.bullets[i];
     bul.x += bul.vx * dt;
@@ -349,7 +509,7 @@ export function updateBullets(dt) {
     bul.life -= dt;
     let remove = bul.life <= 0 || bul.x < -30 || bul.x > W + 30 || bul.y < -30 || bul.y > H + 30;
 
-    // Hit enemies
+    // Hit enemies (special water pickups are intentionally ignored by all projectiles)
     if (!remove) {
       for (let j = state.enemies.length - 1; j >= 0; j--) {
         const e = state.enemies[j];
@@ -358,42 +518,38 @@ export function updateBullets(dt) {
           e.hurt = 0.14;
           remove = true;
           SFX.hit();
-          spawnSplash(bul.x, bul.y, 4, 80, '#bae6fd', 2.8);
+          spawnSplash(bul.x, bul.y, 4, 80, bul.buckshot ? '#fde68a' : '#bae6fd', 2.8);
           if (e.hp <= 0) {
             state.score += e.score;
             state.kills += 1;
             SFX.fishDie();
             spawnSplash(e.x, e.y, 12, 130, '#e0f7ff', 4.2);
             spawnPopup(e.x, e.y, `+${e.score}`, '#fef08a', 14);
+            const killCharge = SPECIAL.chargePerKill[e.type] || 0;
+            if (killCharge > 0 && addSpecialCharge(killCharge)) {
+              SFX.specialReady();
+              spawnPopup(state.boat.x, state.boat.y - 56, 'СПЕЦ ГОТОВИЙ! 🔥', '#fde047', 16);
+            }
             const dropChance = state.mode === 'boss' ? ENEMIES.dropChanceBoss : ENEMIES.dropChanceChase;
             if (Math.random() < dropChance) {
               spawnPickup(e.x, e.y);
             }
             state.enemies.splice(j, 1);
+            callbacks.onHudChange();
           } else {
-            // Light knockback for small enemies along bullet direction, clamped inside river/arena
-            let kx = bul.vx;
-            let ky = bul.vy;
-            let kLen = Math.hypot(kx, ky);
-            if (kLen < 0.001) {
-              kx = e.x - state.boat.x;
-              ky = e.y - state.boat.y;
-              kLen = Math.hypot(kx, ky);
+            // Defer knockback until end of frame so simultaneous buckshot pellets all land (up to 6x6 dmg)
+            const canKnock = !bul.buckshot || bul.shotId == null || e._lastKbShotId !== bul.shotId;
+            if (canKnock) {
+              if (bul.buckshot && bul.shotId != null) {
+                e._lastKbShotId = bul.shotId;
+              }
+              pendingEnemyKnockbacks.push({
+                enemy: e,
+                vx: bul.vx,
+                vy: bul.vy,
+                dist: WEAPON.smallEnemyKnockback * (bul.buckshot ? SPECIAL.buckshot.knockbackMult : 1)
+              });
             }
-            if (kLen < 0.001) {
-              kx = 0;
-              ky = -1;
-              kLen = 1;
-            }
-            e.x += (kx / kLen) * WEAPON.smallEnemyKnockback;
-            e.y += (ky / kLen) * WEAPON.smallEnemyKnockback;
-            const clampedY = Math.max(16, Math.min(H - 60, e.y));
-            const eBounds = getRiverBounds(clampedY);
-            const padX = e.r + 10;
-            const minX = Math.max(padX, eBounds.left + padX);
-            const maxX = Math.min(W - padX, eBounds.right - padX);
-            e.x = Math.max(minX, Math.min(maxX, e.x));
-            e.y = clampedY;
           }
           break;
         }
@@ -419,7 +575,7 @@ export function updateBullets(dt) {
       }
     }
 
-    // Hit Boss (when above water! No knockback on boss in v2.1a)
+    // Hit Boss (when above water!)
     if (!remove && state.boss.active && state.boss.depth < BOSS.surfaceDepthLimit && state.mode !== 'transition') {
       const hitR = state.boss.state === 'stunned' ? BOSS.hitRadiusStunned : BOSS.hitRadius;
       if (Math.hypot(bul.x - state.boss.x, bul.y - state.boss.y) < hitR * state.boss.scale) {
@@ -437,7 +593,26 @@ export function updateBullets(dt) {
         state.boss.hurtFlash = 0.12;
         state.score += Math.round(actualDmg);
         SFX.hit();
-        spawnSplash(bul.x, bul.y, 4, 95, '#fecdd3', 3);
+        spawnSplash(bul.x, bul.y, 4, 95, bul.buckshot ? '#fde047' : '#fecdd3', 3);
+
+        // Normal hits charge special while special is inactive
+        if (!state.specialActive && !bul.buckshot) {
+          if (addSpecialCharge(SPECIAL.chargePerBossHit)) {
+            SFX.specialReady();
+            spawnPopup(state.boat.x, state.boat.y - 56, 'СПЕЦ ГОТОВИЙ! 🔥', '#fde047', 16);
+          }
+        }
+
+        // Queue light clamped buckshot nudge once per blast without breaking lunges/phases
+        if (bul.buckshot && state.boss.state !== 'lunge' && state.boss.state !== 'chase_lunge') {
+          const canNudge = bul.shotId == null || state.boss._lastNudgeShotId !== bul.shotId;
+          if (canNudge) {
+            if (bul.shotId != null) {
+              state.boss._lastNudgeShotId = bul.shotId;
+            }
+            pendingBossNudge = { vx: bul.vx, vy: bul.vy };
+          }
+        }
 
         // Check boss phase transitions
         if (state.mode === 'boss') {
@@ -473,6 +648,57 @@ export function updateBullets(dt) {
 
     if (remove) state.bullets.splice(i, 1);
   }
+
+  // Apply deferred knockbacks to surviving enemies
+  for (const kb of pendingEnemyKnockbacks) {
+    const e = kb.enemy;
+    if (!state.enemies.includes(e)) continue;
+    let kx = kb.vx;
+    let ky = kb.vy;
+    let kLen = Math.hypot(kx, ky);
+    if (kLen < 0.001) {
+      kx = e.x - state.boat.x;
+      ky = e.y - state.boat.y;
+      kLen = Math.hypot(kx, ky);
+    }
+    if (kLen < 0.001) {
+      kx = 0;
+      ky = -1;
+      kLen = 1;
+    }
+    e.x += (kx / kLen) * kb.dist;
+    e.y += (ky / kLen) * kb.dist;
+    const clampedY = Math.max(16, Math.min(H - 60, e.y));
+    const eBounds = getRiverBounds(clampedY);
+    const padX = e.r + 10;
+    const minX = Math.max(padX, eBounds.left + padX);
+    const maxX = Math.min(W - padX, eBounds.right - padX);
+    e.x = Math.max(minX, Math.min(maxX, e.x));
+    e.y = clampedY;
+  }
+
+  // Apply deferred boss nudge clamped within river/arena bounds
+  if (pendingBossNudge && state.boss.active && state.boss.state !== 'lunge' && state.boss.state !== 'chase_lunge') {
+    let nx = pendingBossNudge.vx;
+    let ny = pendingBossNudge.vy;
+    let nLen = Math.hypot(nx, ny);
+    if (nLen < 0.001) {
+      nx = 0;
+      ny = -1;
+      nLen = 1;
+    }
+    state.boss.x += (nx / nLen) * SPECIAL.buckshot.bossNudgePx;
+    state.boss.y += (ny / nLen) * SPECIAL.buckshot.bossNudgePx;
+    const bPadY = BOSS.hitRadius;
+    const clampedBossY = Math.max(bPadY, Math.min(H - BOAT.maxYBottomPad - bPadY, state.boss.y));
+    const bossBounds = getRiverBounds(clampedBossY);
+    const bPadX = BOSS.hitRadius;
+    const minBossX = Math.max(bPadX, bossBounds.left + bPadX);
+    const maxBossX = Math.min(W - bPadX, bossBounds.right - bPadX);
+    state.boss.x = Math.max(minBossX, Math.min(maxBossX, state.boss.x));
+    state.boss.y = clampedBossY;
+  }
+
   return false;
 }
 
@@ -545,6 +771,95 @@ export function updatePickups(dt) {
       continue;
     }
     if (p.y > H + 60) state.pickups.splice(i, 1);
+  }
+}
+
+// =========================================================================
+// BOAT-ONLY SPECIAL WATER PICKUPS (bullets ignore them completely)
+// =========================================================================
+export function spawnSpecialPickup(forceType = null, xOverride = null, yOverride = null) {
+  if (state.specialPickups.length >= SPECIAL.pickupMaxOnScreen) return null;
+  const defs = SPECIAL.pickups;
+  const keysList = Object.keys(defs);
+  const chosenKey = forceType && defs[forceType]
+    ? forceType
+    : keysList[Math.floor(Math.random() * keysList.length)];
+  const def = defs[chosenKey];
+
+  const spawnY = yOverride !== null ? yOverride : -def.r - 10;
+  const corridorRefY = Math.max(state.mode === 'boss' ? BOAT.minYBoss : BOAT.minYChase, spawnY);
+  const bounds = getRiverBounds(corridorRefY);
+  const boatPad = state.lakeFactor > 0.8 ? BOAT.padLake : BOAT.padRiver;
+  const margin = Math.max(boatPad + 16, def.r + 20);
+  const minX = Math.max(margin, bounds.left + margin);
+  const maxX = Math.min(W - margin, bounds.right - margin);
+  const px =
+    xOverride !== null
+      ? Math.max(minX, Math.min(maxX, xOverride))
+      : minX + Math.random() * Math.max(0, maxX - minX);
+
+  const pickup = {
+    type: def.type,
+    label: def.label,
+    charge: def.charge,
+    color: def.color,
+    r: def.r,
+    x: px,
+    y: spawnY,
+    bob: Math.random() * Math.PI * 2,
+    vy: state.mode === 'boss' ? SPECIAL.pickupSpeedBoss : SPECIAL.pickupSpeedChase
+  };
+  state.specialPickups.push(pickup);
+  return pickup;
+}
+
+export function updateSpecialPickups(dt) {
+  if (state.mode === 'chase' || state.mode === 'boss') {
+    state.specialSpawnTimer -= dt;
+    if (state.specialSpawnTimer <= 0) {
+      if (state.specialPickups.length < SPECIAL.pickupMaxOnScreen) {
+        spawnSpecialPickup();
+      }
+      state.specialSpawnTimer = getNextSpecialSpawnDelay(state.mode);
+    }
+  }
+
+  const b = state.boat;
+  const flowSpeed = state.mode === 'boss' ? SPECIAL.pickupSpeedBoss : SPECIAL.pickupSpeedChase;
+  for (let i = state.specialPickups.length - 1; i >= 0; i--) {
+    const p = state.specialPickups[i];
+    p.y += flowSpeed * dt;
+    p.bob += dt * 4.5;
+
+    // Keep pickup drifting inside the boat's reachable river/lake corridor
+    const clampedY = Math.max(0, Math.min(H, p.y));
+    const bounds = getRiverBounds(clampedY);
+    const pad = Math.max(BOAT.padRiver + 6, p.r + 14);
+    const minX = Math.max(pad, bounds.left + pad);
+    const maxX = Math.min(W - pad, bounds.right - pad);
+    p.x = Math.max(minX, Math.min(maxX, p.x));
+
+    // Boat-only touch collection
+    if (Math.hypot(p.x - b.x, p.y - b.y) < p.r + BOAT.pickupRadius) {
+      SFX.specialPickup();
+      spawnSplash(p.x, p.y, 12, 135, p.color, 4);
+      spawnRipple(p.x, p.y, 8, 42, 'rgba(253, 224, 71, 0.85)', 2.5);
+      if (!state.specialActive) {
+        const becameReady = addSpecialCharge(p.charge);
+        spawnPopup(p.x, p.y - 12, p.label, '#fde047', 16);
+        if (becameReady) {
+          SFX.specialReady();
+          spawnPopup(b.x, b.y - 56, 'СПЕЦ ГОТОВИЙ! 🔥', '#fde047', 16);
+        }
+      }
+      state.specialPickups.splice(i, 1);
+      callbacks.onHudChange();
+      continue;
+    }
+
+    if (p.y > H + p.r + 32) {
+      state.specialPickups.splice(i, 1);
+    }
   }
 }
 
@@ -883,6 +1198,78 @@ export function drawBoatAndFishermen(ctx) {
   ctx.restore();
 }
 
+export function drawSpecialPickups(ctx) {
+  for (const p of state.specialPickups) {
+    ctx.save();
+    ctx.translate(p.x, p.y + Math.sin(p.bob) * 4.5);
+
+    // Subtle pulsing water ring
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, p.r + 5 + Math.sin(p.bob * 1.4) * 2.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (p.type === 'ammoBox') {
+      // Wooden ammo crate with brass straps
+      ctx.fillStyle = '#92400e';
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-14, -12, 28, 24, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-14, -3, 28, 6);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-5, -9, 3, 18);
+      ctx.fillRect(2, -9, 3, 18);
+    } else if (p.type === 'powderBarrel') {
+      // Red powder barrel with iron bands & spark
+      ctx.fillStyle = '#b91c1c';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -14, 24, 28, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-12, -8, 24, 4);
+      ctx.fillRect(-12, 4, 24, 4);
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(0, -16, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Shimmering golden fish
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(-19, -7);
+      ctx.lineTo(-19, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 14, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.ellipse(3, -3, 6, 2.5, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(10, -2, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
 export function drawBulletsAndEffects(ctx) {
   // Ripples
   for (const r of state.ripples) {
@@ -900,24 +1287,37 @@ export function drawBulletsAndEffects(ctx) {
   // Shotgun pellets
   for (const bul of state.bullets) {
     ctx.save();
-    ctx.fillStyle = bul.boost ? '#fde047' : '#fef9c3';
-    ctx.shadowColor = bul.boost ? '#f59e0b' : '#ffffff';
-    ctx.shadowBlur = 6;
-    ctx.beginPath();
-    ctx.arc(bul.x, bul.y, bul.r, 0, Math.PI * 2);
-    ctx.fill();
+    if (bul.buckshot) {
+      ctx.fillStyle = '#fb923c';
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(bul.x, bul.y, bul.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(bul.x, bul.y, bul.r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = bul.boost ? '#fde047' : '#fef9c3';
+      ctx.shadowColor = bul.boost ? '#f59e0b' : '#ffffff';
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+      ctx.arc(bul.x, bul.y, bul.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  // Spinning ejected red shotgun shells
+  // Spinning ejected shotgun shells
   for (const s of state.shells) {
     ctx.save();
     ctx.translate(s.x, s.y);
     ctx.rotate(s.rot);
     ctx.globalAlpha = Math.min(1, s.life * 2.5);
-    ctx.fillStyle = '#ef4444';
+    ctx.fillStyle = s.special ? '#f59e0b' : '#ef4444';
     ctx.fillRect(-2.5, -5, 5, 10);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = s.special ? '#fef08a' : '#fbbf24';
     ctx.fillRect(-2.5, 2, 5, 3);
     ctx.restore();
   }

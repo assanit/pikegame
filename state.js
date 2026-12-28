@@ -8,6 +8,7 @@ import {
   RIVER,
   BOAT,
   WEAPON,
+  SPECIAL,
   TIMINGS
 } from './config.js';
 
@@ -93,6 +94,8 @@ export function createBoatState(yRatio = BOAT.startYRatio, diffKey = DEFAULT_DIF
     dashCd: 0,
     dashDirX: 0,
     dashDirY: -1,
+    lastMoveDirX: 0,
+    lastMoveDirY: -1,
     boostTimer: 0, // rapid / super spread powerup
     muzzleTimer: 0
   };
@@ -162,6 +165,14 @@ export function createInitialState() {
     riverPikeTimer: 3.5,
     fromBossShortcut: false,
 
+    // Special ability ("Картеч")
+    specialCharge: 0,
+    specialActive: false,
+    specialAmmo: 0,
+    specialWasReady: false,
+    specialPickups: [],
+    specialSpawnTimer: SPECIAL.pickupSpawnChaseMin,
+
     // Lake visual morph factor (0 = narrow river, 1 = wide lake)
     lakeFactor: 0,
 
@@ -187,7 +198,24 @@ export function createInitialState() {
 
 export const state = createInitialState();
 
-// Input tracking
+export function getNextSpecialSpawnDelay(mode = state.mode) {
+  if (mode === 'boss') {
+    return SPECIAL.pickupSpawnBossMin + Math.random() * (SPECIAL.pickupSpawnBossMax - SPECIAL.pickupSpawnBossMin);
+  }
+  return SPECIAL.pickupSpawnChaseMin + Math.random() * (SPECIAL.pickupSpawnChaseMax - SPECIAL.pickupSpawnChaseMin);
+}
+
+export function addSpecialCharge(amount) {
+  if (state.specialActive || state.specialAmmo > 0 || amount <= 0) return false;
+  state.specialCharge = Math.max(0, Math.min(SPECIAL.maxCharge, state.specialCharge + amount));
+  if (state.specialCharge >= SPECIAL.maxCharge && !state.specialWasReady) {
+    state.specialWasReady = true;
+    return true;
+  }
+  return false;
+}
+
+// Input tracking (strict per-pointerId multi-touch separation)
 export const keys = {};
 export const pointer = {
   x: W / 2,
@@ -195,9 +223,11 @@ export const pointer = {
   down: false,
   downId: null,
   draggingBoat: false,
-  dragId: null,
+  boatPointerId: null,
   dragOffsetX: 0,
   dragOffsetY: 0,
+  slideDashUsed: false,
+  dashPointerId: null,
   fireBtnDown: false,
   firePointerId: null,
   moved: false,
@@ -211,7 +241,9 @@ export function resetInput() {
   pointer.down = false;
   pointer.downId = null;
   pointer.draggingBoat = false;
-  pointer.dragId = null;
+  pointer.boatPointerId = null;
+  pointer.slideDashUsed = false;
+  pointer.dashPointerId = null;
   pointer.fireBtnDown = false;
   pointer.firePointerId = null;
 }
@@ -298,6 +330,13 @@ export function resetCommon() {
   state.obstacleTimer = TIMINGS.initObstacleTimer;
   state.pickupTimer = TIMINGS.initPickupTimer;
   state.riverPikeTimer = TIMINGS.initRiverPikeTimer;
+
+  state.specialCharge = 0;
+  state.specialActive = false;
+  state.specialAmmo = 0;
+  state.specialWasReady = false;
+  state.specialPickups = [];
+  state.specialSpawnTimer = getNextSpecialSpawnDelay('chase');
 
   state.boat = createBoatState(BOAT.startYRatio, state.difficulty);
 

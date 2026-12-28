@@ -148,6 +148,43 @@ export const WEAPON = {
   autoAimBossPriorityEnemyDist: 210
 };
 
+export const SPECIAL = {
+  maxCharge: 100,
+  specialMagSize: 8,
+  chargePerKill: {
+    perch: 8,
+    pike: 12,
+    torpedo: 14,
+    spitter: 18
+  },
+  chargePerBossHit: 1.5,
+  slideDashHitPadPx: 12,
+  pickups: {
+    ammoBox: { type: 'ammoBox', label: '+25% СПЕЦ', charge: 25, r: 18, color: '#f59e0b' },
+    powderBarrel: { type: 'powderBarrel', label: '+30% СПЕЦ', charge: 30, r: 19, color: '#dc2626' },
+    goldenFish: { type: 'goldenFish', label: '+30% СПЕЦ', charge: 30, r: 18, color: '#facc15' }
+  },
+  pickupSpawnChaseMin: 7,
+  pickupSpawnChaseMax: 9,
+  pickupSpawnBossMin: 10,
+  pickupSpawnBossMax: 13,
+  pickupMaxOnScreen: 2,
+  pickupSpeedChase: 118,
+  pickupSpeedBoss: 92,
+  buckshot: {
+    pelletsPerShot: 6,
+    pelletDamage: 6,
+    spreadRad: 0.38,
+    fireCooldown: 0.24,
+    pelletSpeed: 680,
+    pelletRadius: 4.8,
+    pelletLife: 0.72,
+    knockbackMult: 2.5,
+    bossNudgePx: 14,
+    shake: 5.5
+  }
+};
+
 export const ENEMIES = {
   pike: {
     r: 17,

@@ -149,6 +149,48 @@ export const SFX = {
     this._tone(780, 1040, 0.16, 'triangle', 0.13, 0.08);
   },
 
+  specialPickup() {
+    this._noise(0.14, 1500, 'bandpass', 0.09, 0, 0.9);
+    this._tone(587, 740, 0.09, 'triangle', 0.12, 0);
+    this._tone(880, 1040, 0.11, 'triangle', 0.13, 0.06);
+    this._tone(1175, 1320, 0.18, 'triangle', 0.12, 0.12);
+  },
+
+  specialReady() {
+    this._tone(660, 680, 0.12, 'triangle', 0.14, 0);
+    this._tone(990, 1040, 0.22, 'triangle', 0.16, 0.09);
+    this._tone(1320, 1380, 0.18, 'sine', 0.09, 0.12);
+  },
+
+  specialActivate() {
+    // Shotgun bolt-rack double clack + deep bass punch
+    this._noise(0.05, 1950, 'bandpass', 0.16, 0, 2.8);
+    this._noise(0.06, 2750, 'bandpass', 0.18, 0.06, 3.0);
+    this._tone(140, 42, 0.24, 'sawtooth', 0.22, 0.02);
+    this._tone(330, 520, 0.14, 'triangle', 0.1, 0.08);
+  },
+
+  buckshotFire() {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Fade previous shot bus quickly to avoid muddy overlap on rapid 0.24s blasts
+    if (this._shotGain) {
+      this._shotGain.gain.cancelScheduledValues(now);
+      this._shotGain.gain.setValueAtTime(Math.max(0.0001, this._shotGain.gain.value), now);
+      this._shotGain.gain.linearRampToValueAtTime(0.0001, now + 0.015);
+    }
+    const bus = this.ctx.createGain();
+    bus.gain.setValueAtTime(1, now);
+    bus.connect(this.ctx.destination);
+    this._shotGain = bus;
+
+    this._tone(160, 32, 0.18, 'sawtooth', 0.26, 0, bus);
+    this._noise(0.16, 1850, 'lowpass', 0.28, 0, 0.75, bus);
+    this._noise(0.11, 950, 'bandpass', 0.2, 0.01, 1.1, bus);
+    this._noise(0.04, 2300, 'bandpass', 0.12, 0.12, 2.6, bus);
+    this._noise(0.045, 2950, 'bandpass', 0.13, 0.175, 3.0, bus);
+  },
+
   roar() {
     this._tone(150, 52, 0.55, 'sawtooth', 0.22);
     this._tone(112, 46, 0.6, 'triangle', 0.16);

@@ -65,20 +65,24 @@
 
       <!-- Bottom Gameplay Touch / Quick Action Bar -->
       <div id="bottomControls" class="bottom-controls hidden">
-        <div class="bottom-left-group">
-          <button id="btnReload" type="button" class="btn-tool btn-reload">
+        <button id="btnDash" type="button" class="btn-dash" aria-label="Ривок">
+          <span id="dashLabel">РИВОК!</span>
+        </button>
+        <div class="bottom-right-controls">
+          <button id="btnReload" type="button" class="btn-tool btn-reload" aria-label="Перезарядка">
             ↻ ЗАРЯД
           </button>
-        </div>
-        <div class="bottom-right-group">
-          <div class="bottom-right-secondary">
-            <button id="btnDash" type="button" class="btn-dash">
-              <span id="dashLabel">РИВОК!</span>
+          <div class="fire-special-stack">
+            <button id="btnSpecial" type="button" class="btn-special is-charging" disabled aria-label="Спецздібність Картеч">
+              <span class="btn-special-inner">
+                <span id="specialLabel" class="btn-special-label">СПЕЦ</span>
+                <span id="specialSub" class="btn-special-sub">0%</span>
+              </span>
+            </button>
+            <button id="btnFire" type="button" class="btn-fire hidden" aria-label="Вогонь">
+              🔥 ВОГОНЬ
             </button>
           </div>
-          <button id="btnFire" type="button" class="btn-fire hidden">
-            🔥 ВОГОНЬ
-          </button>
         </div>
       </div>
 
@@ -122,8 +126,8 @@
           </button>
           <div class="controls-card">
             <div class="controls-card-title">Керування</div>
-            <div>📱 <b>Телефон:</b> тягнути пальцем для човна • кнопка «ВОГОНЬ» (1 тап = 1 куля) • кнопка «РИВОК!»</div>
-            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ = 1 постріл • R — перезарядка • Пробіл — ривок</div>
+            <div>📱 <b>Телефон:</b> лівий палець — човен • свайп/тап на «РИВОК!» зліва • «ВОГОНЬ» — 1 тап = 1 куля (утримання на «Картечі») • «СПЕЦ» — «Картеч» при 100%</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — перезарядка • E — «Картеч» • Пробіл — ривок</div>
           </div>
         </div>
       </div>
@@ -180,6 +184,15 @@
       <!-- Stage Transition Banner -->
       <div id="banner" class="stage-banner hidden">
         <div id="bannerText" class="stage-banner-text"></div>
+      </div>
+    </div>
+
+    <!-- Mobile Landscape Rotate Overlay -->
+    <div id="rotateOverlay" class="rotate-overlay" aria-live="polite">
+      <div class="rotate-card">
+        <div class="rotate-icon" aria-hidden="true">📱↻</div>
+        <h2 class="rotate-title">Поверніть телефон вертикально</h2>
+        <p class="rotate-sub">Гра розрахована на вертикальну орієнтацію</p>
       </div>
     </div>
   </div>

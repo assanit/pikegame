@@ -7,6 +7,7 @@ import {
   RIVER,
   BOAT,
   WEAPON,
+  SPECIAL,
   BOSS,
   TIMINGS,
   getDifficultyConfig
@@ -17,6 +18,7 @@ import {
   pointer,
   resetInput,
   getRiverBounds,
+  getNextSpecialSpawnDelay,
   spawnPopup,
   spawnRipple,
   spawnSplash,
@@ -30,6 +32,8 @@ import {
   setCombatCallbacks,
   startReload,
   triggerDash,
+  processSlideDash,
+  activateSpecial,
   getAutoAimAngle,
   fireShotgun,
   spawnObstacle,
@@ -39,9 +43,11 @@ import {
   updateEnemyBullets,
   updateObstacles,
   updatePickups,
+  updateSpecialPickups,
   updateParticles,
   drawObstacles,
   drawPickups,
+  drawSpecialPickups,
   drawEnemyBullets,
   drawBoatAndFishermen,
   drawBulletsAndEffects
@@ -75,6 +81,9 @@ const btnMute = document.getElementById('btnMute');
 const btnPause = document.getElementById('btnPause');
 const bottomControls = document.getElementById('bottomControls');
 const btnReload = document.getElementById('btnReload');
+const btnSpecial = document.getElementById('btnSpecial');
+const specialLabel = document.getElementById('specialLabel');
+const specialSub = document.getElementById('specialSub');
 const btnFire = document.getElementById('btnFire');
 const btnDash = document.getElementById('btnDash');
 const dashLabel = document.getElementById('dashLabel');
@@ -102,6 +111,9 @@ const btnRetryBoss = document.getElementById('btnRetryBoss');
 const btnMenuEnd = document.getElementById('btnMenuEnd');
 const banner = document.getElementById('banner');
 const bannerText = document.getElementById('bannerText');
+const rotateOverlay = document.getElementById('rotateOverlay');
+
+let slideDashHighlightTimer = null;
 
 // HiDPI canvas setup
 function resizeCanvas() {
@@ -126,6 +138,32 @@ function hideBanner() {
   state.bannerTimer = 0;
   bannerText.textContent = '';
   banner.classList.add('hidden');
+}
+
+function clearButtonVisualStates() {
+  if (slideDashHighlightTimer) {
+    clearTimeout(slideDashHighlightTimer);
+    slideDashHighlightTimer = null;
+  }
+  btnDash.classList.remove('is-pressed', 'is-slide-triggered');
+  btnFire.classList.remove('is-pressed', 'is-special-mode');
+  btnSpecial.classList.remove('is-pressed', 'is-ready', 'is-active-special');
+  btnSpecial.classList.add('is-charging');
+  btnSpecial.disabled = true;
+  btnSpecial.style.setProperty('--special-pct', '0%');
+  btnReload.classList.remove('is-locked');
+  btnReload.disabled = false;
+}
+
+function flashSlideDashHighlight() {
+  if (slideDashHighlightTimer) {
+    clearTimeout(slideDashHighlightTimer);
+  }
+  btnDash.classList.add('is-slide-triggered');
+  slideDashHighlightTimer = setTimeout(() => {
+    btnDash.classList.remove('is-slide-triggered');
+    slideDashHighlightTimer = null;
+  }, 260);
 }
 
 function syncDifficultyUI() {
@@ -159,9 +197,14 @@ function updateHUD() {
   }
   hpBar.innerHTML = hpHtml;
 
-  // Shotgun shells
+  // Ammo bar: switches to orange-gold buckshot shells during specialActive
   let ammoHtml = '';
-  if (state.boat.reloading) {
+  if (state.specialActive) {
+    for (let i = 0; i < SPECIAL.specialMagSize; i++) {
+      const has = i < state.specialAmmo;
+      ammoHtml += `<span class="ammo-shell${has ? ' ammo-shell-special' : ''}"></span>`;
+    }
+  } else if (state.boat.reloading) {
     ammoHtml = '<span class="ammo-reloading">ПЕРЕЗАРЯД...</span>';
   } else {
     for (let i = 0; i < WEAPON.magSize; i++) {
@@ -170,6 +213,36 @@ function updateHUD() {
     }
   }
   ammoBar.innerHTML = ammoHtml;
+
+  // Special circular gauge & mode styling
+  const pct = state.specialActive
+    ? Math.round((state.specialAmmo / SPECIAL.specialMagSize) * 100)
+    : Math.round((state.specialCharge / SPECIAL.maxCharge) * 100);
+  btnSpecial.style.setProperty('--special-pct', `${pct}%`);
+
+  if (state.specialActive) {
+    btnSpecial.disabled = true;
+    btnSpecial.classList.add('is-active-special');
+    btnSpecial.classList.remove('is-ready', 'is-charging');
+    specialLabel.textContent = 'КАРТЕЧ';
+    specialSub.textContent = `${state.specialAmmo}/${SPECIAL.specialMagSize}`;
+  } else if (state.specialCharge >= SPECIAL.maxCharge) {
+    btnSpecial.disabled = false;
+    btnSpecial.classList.add('is-ready');
+    btnSpecial.classList.remove('is-charging', 'is-active-special');
+    specialLabel.textContent = 'СПЕЦ';
+    specialSub.textContent = state.isTouch ? '100%' : '[E]';
+  } else {
+    btnSpecial.disabled = true;
+    btnSpecial.classList.add('is-charging');
+    btnSpecial.classList.remove('is-ready', 'is-active-special');
+    specialLabel.textContent = 'СПЕЦ';
+    specialSub.textContent = state.isTouch ? `${pct}%` : `${pct}% [E]`;
+  }
+
+  btnFire.classList.toggle('is-special-mode', state.specialActive);
+  btnReload.classList.toggle('is-locked', state.specialActive);
+  btnReload.disabled = state.specialActive;
 
   if (state.boat.boostTimer > 0) {
     boostBadge.classList.remove('hidden');
@@ -183,14 +256,14 @@ function updateHUD() {
   if (state.mode === 'chase' || state.mode === 'transition') {
     riverProgressWrap.classList.remove('hidden');
     bossBarWrap.classList.add('hidden');
-    const pct = Math.min(100, Math.round((state.distance / RIVER_LEN) * 100));
-    riverProgressFill.style.width = `${pct}%`;
-    progressPct.textContent = `${pct}%`;
+    const progPct = Math.min(100, Math.round((state.distance / RIVER_LEN) * 100));
+    riverProgressFill.style.width = `${progPct}%`;
+    progressPct.textContent = `${progPct}%`;
   } else if (state.mode === 'boss') {
     riverProgressWrap.classList.add('hidden');
     bossBarWrap.classList.remove('hidden');
-    const pct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
-    bossHpFill.style.width = `${pct}%`;
+    const hpPct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
+    bossHpFill.style.width = `${hpPct}%`;
     bossPhaseTag.textContent = `ФАЗА ${state.boss.phase}`;
   }
 
@@ -225,7 +298,9 @@ function setModeUI(mode) {
 function goToMenu() {
   resetToMenu();
   hideBanner();
+  clearButtonVisualStates();
   setModeUI('title');
+  updateHUD();
   SFX.resume();
 }
 
@@ -233,6 +308,7 @@ function startIntro() {
   SFX.init();
   resetCommon();
   hideBanner();
+  clearButtonVisualStates();
   state.fromBossShortcut = false;
   state.mode = 'intro';
   state.introT = 0;
@@ -247,8 +323,10 @@ function startChase() {
   SFX.init();
   resetCommon();
   hideBanner();
+  clearButtonVisualStates();
   state.fromBossShortcut = false;
   state.mode = 'chase';
+  state.specialSpawnTimer = getNextSpecialSpawnDelay('chase');
   state.boss.active = true;
   state.boss.x = W / 2;
   state.boss.y = BOSS.chaseInitY;
@@ -266,10 +344,12 @@ function startBossDirectly() {
   SFX.init();
   resetCommon();
   hideBanner();
+  clearButtonVisualStates();
   state.fromBossShortcut = true;
   state.distance = RIVER_LEN;
   state.lakeFactor = 1;
   state.mode = 'boss';
+  state.specialSpawnTimer = getNextSpecialSpawnDelay('boss');
   state.boat.y = H * BOAT.bossStartYRatio;
   state.boss.active = true;
   state.boss.x = W / 2;
@@ -458,6 +538,7 @@ function updateGameplay(dt) {
     state.lakeFactor = Math.min(1, state.transitionT / RIVER.transitionMorphDur);
     if (state.transitionT >= RIVER.transitionEndDur) {
       state.mode = 'boss';
+      state.specialSpawnTimer = getNextSpecialSpawnDelay('boss');
       state.boss.active = true;
       state.boss.depth = 0;
       state.boss.state = 'swim';
@@ -523,6 +604,7 @@ function updateGameplay(dt) {
   updateEnemies(dt);
   updateObstacles(dt, scrollSpeed);
   updatePickups(dt);
+  updateSpecialPickups(dt);
   updateParticles(dt);
   updateHUD();
 }
@@ -687,6 +769,7 @@ function render() {
   drawBossTelegraphs(ctx);
   drawObstacles(ctx);
   drawPickups(ctx);
+  drawSpecialPickups(ctx);
   // Draw underwater boss beneath the boat during dive/ambush!
   if (state.boss.active && state.boss.depth >= BOSS.surfaceDepthLimit) drawBoss(ctx);
   drawEnemies(ctx);
@@ -758,6 +841,8 @@ function setPaused(paused) {
   if (state.paused) {
     resetInput();
     btnFire.classList.remove('is-pressed');
+    btnDash.classList.remove('is-pressed', 'is-slide-triggered');
+    btnSpecial.classList.remove('is-pressed');
     SFX.suspend();
   } else {
     lastTs = performance.now();
@@ -775,6 +860,8 @@ function handleAutoPause() {
   } else {
     resetInput();
     btnFire.classList.remove('is-pressed');
+    btnDash.classList.remove('is-pressed', 'is-slide-triggered');
+    btnSpecial.classList.remove('is-pressed');
     SFX.suspend();
   }
 }
@@ -795,6 +882,32 @@ window.addEventListener('focus', () => {
   }
 });
 
+// Auto-pause when mobile device rotates into landscape (rotate overlay shown via CSS)
+const landscapeQuery =
+  typeof window.matchMedia === 'function'
+    ? window.matchMedia('(orientation: landscape) and (pointer: coarse), (orientation: landscape) and (max-height: 560px) and (hover: none)')
+    : null;
+
+function checkMobileLandscape() {
+  const isBlocked = Boolean(landscapeQuery && landscapeQuery.matches);
+  if (rotateOverlay) {
+    rotateOverlay.setAttribute('aria-hidden', isBlocked ? 'false' : 'true');
+  }
+  if (isBlocked && isPlayableMode(state.mode) && !state.paused) {
+    handleAutoPause();
+  }
+}
+
+if (landscapeQuery) {
+  if (typeof landscapeQuery.addEventListener === 'function') {
+    landscapeQuery.addEventListener('change', checkMobileLandscape);
+  } else if (typeof landscapeQuery.addListener === 'function') {
+    landscapeQuery.addListener(checkMobileLandscape);
+  }
+}
+window.addEventListener('orientationchange', checkMobileLandscape);
+window.addEventListener('resize', checkMobileLandscape);
+
 // =========================================================================
 // INPUT HANDLERS (Desktop Keyboard/Mouse + Multi-touch Android)
 // =========================================================================
@@ -813,6 +926,7 @@ window.addEventListener(
     if (nextIsTouch !== state.isTouch) {
       state.isTouch = nextIsTouch;
       updateFireButtonVisibility();
+      updateHUD();
     }
   },
   { passive: true }
@@ -829,7 +943,8 @@ canvas.addEventListener('pointerdown', (e) => {
       pointer.y = pos.y;
       pointer.active = true;
       pointer.draggingBoat = true;
-      pointer.dragId = e.pointerId;
+      pointer.boatPointerId = e.pointerId;
+      pointer.slideDashUsed = false;
       pointer.dragOffsetX = state.boat.x - pos.x;
       pointer.dragOffsetY = state.boat.y - pos.y;
       // Keep boat comfortably above thumb on narrow phones if dragged directly
@@ -851,36 +966,64 @@ canvas.addEventListener('pointerdown', (e) => {
     pointer.downId = e.pointerId;
     pointer.active = true;
     if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-      // Desktop LMB click fires exactly 1 shot toward cursor (edge-triggered)
+      // Desktop LMB click fires 1 shot toward cursor (hold only auto-fires during active "Картеч")
       state.boat.gunAngle = Math.atan2(pos.y - (state.boat.y + WEAPON.gunOffsetY), pos.x - state.boat.x);
       fireShotgun(state.boat.gunAngle);
     }
   }
 });
 
-canvas.addEventListener('pointermove', (e) => {
-  if (pointer.draggingBoat && e.pointerId !== pointer.dragId) return;
-  const pos = toGameCoords(e.clientX, e.clientY);
-  pointer.x = pos.x;
-  pointer.y = pos.y;
-  pointer.active = true;
-  pointer.moved = true;
+// Track pointermove on window so sliding the steering thumb onto #btnDash works despite implicit touch capture
+window.addEventListener('pointermove', (e) => {
+  if (pointer.draggingBoat && e.pointerId === pointer.boatPointerId) {
+    let insideDash = false;
+    if (state.mode === 'chase' || state.mode === 'boss') {
+      const dashRect = btnDash.getBoundingClientRect();
+      const slide = processSlideDash(e.clientX, e.clientY, dashRect, SPECIAL.slideDashHitPadPx);
+      insideDash = slide.inside;
+      if (slide.triggered) {
+        flashSlideDashHighlight();
+      }
+    }
+    if (!insideDash) {
+      const pos = toGameCoords(e.clientX, e.clientY);
+      pointer.x = pos.x;
+      pointer.y = pos.y;
+      pointer.active = true;
+      pointer.moved = true;
+    }
+    return;
+  }
+
+  if (!pointer.draggingBoat && e.pointerType !== 'touch') {
+    const pos = toGameCoords(e.clientX, e.clientY);
+    pointer.x = pos.x;
+    pointer.y = pos.y;
+    pointer.active = true;
+    pointer.moved = true;
+  }
 });
 
 function releasePointer(e) {
-  if (e.pointerId === pointer.dragId) {
+  if (e.pointerId === pointer.boatPointerId) {
     pointer.draggingBoat = false;
-    pointer.dragId = null;
+    pointer.boatPointerId = null;
+    pointer.slideDashUsed = false;
   }
   if (e.pointerId === pointer.firePointerId) {
     pointer.fireBtnDown = false;
     pointer.firePointerId = null;
     btnFire.classList.remove('is-pressed');
   }
+  if (e.pointerId === pointer.dashPointerId) {
+    pointer.dashPointerId = null;
+    btnDash.classList.remove('is-pressed');
+  }
   if (e.pointerId === pointer.downId || e.pointerType !== 'touch') {
     pointer.down = false;
     pointer.downId = null;
   }
+  btnSpecial.classList.remove('is-pressed');
 }
 
 window.addEventListener('pointerup', releasePointer);
@@ -896,6 +1039,9 @@ window.addEventListener('keydown', (e) => {
   }
   if (!state.paused && e.code === 'KeyR' && (state.mode === 'chase' || state.mode === 'boss')) {
     startReload();
+  }
+  if (!state.paused && e.code === 'KeyE' && (state.mode === 'chase' || state.mode === 'boss')) {
+    activateSpecial();
   }
   if (e.code === 'KeyP' || e.code === 'Escape') {
     togglePause();
@@ -938,6 +1084,16 @@ btnReload.addEventListener('pointerdown', (e) => {
   if (!state.paused) startReload();
 });
 
+btnSpecial.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  SFX.init();
+  if (!btnSpecial.disabled && !state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
+    btnSpecial.classList.add('is-pressed');
+    activateSpecial();
+  }
+});
+
 btnFire.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
@@ -946,7 +1102,7 @@ btnFire.addEventListener('pointerdown', (e) => {
   pointer.firePointerId = e.pointerId;
   btnFire.classList.add('is-pressed');
   if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-    // Strictly edge-triggered: 1 tap = 1 bullet
+    // Normal mode is strictly edge-triggered (1 tap = 1 bullet); "Картеч" also allows holding
     fireShotgun(getAutoAimAngle());
   }
 });
@@ -954,6 +1110,9 @@ btnFire.addEventListener('pointerdown', (e) => {
 btnDash.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
+  SFX.init();
+  pointer.dashPointerId = e.pointerId;
+  btnDash.classList.add('is-pressed');
   if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
     triggerDash();
   }
@@ -962,4 +1121,5 @@ btnDash.addEventListener('pointerdown', (e) => {
 // Initialize cleanly in menu
 goToMenu();
 syncDifficultyUI();
+checkMobileLandscape();
 requestAnimationFrame(loop);
