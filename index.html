@@ -18,6 +18,7 @@
         <div id="hudLeft" class="hud-left hidden">
           <div id="hpBar" class="hud-pill"></div>
           <div id="ammoBar" class="hud-pill"></div>
+          <div id="hudDifficultyBadge" class="hud-difficulty-badge">Рибалка</div>
           <div id="boostBadge" class="boost-badge hidden">СУПЕР-ЗАЛП!</div>
         </div>
 
@@ -65,19 +66,18 @@
       <!-- Bottom Gameplay Touch / Quick Action Bar -->
       <div id="bottomControls" class="bottom-controls hidden">
         <div class="bottom-left-group">
-          <button id="btnAutoFire" type="button" class="btn-tool btn-autofire-on">
-            АВТО: ВКЛ
-          </button>
           <button id="btnReload" type="button" class="btn-tool btn-reload">
             ↻ ЗАРЯД
           </button>
         </div>
         <div class="bottom-right-group">
+          <div class="bottom-right-secondary">
+            <button id="btnDash" type="button" class="btn-dash">
+              <span id="dashLabel">РИВОК!</span>
+            </button>
+          </div>
           <button id="btnFire" type="button" class="btn-fire hidden">
             🔥 ВОГОНЬ
-          </button>
-          <button id="btnDash" type="button" class="btn-dash">
-            <span id="dashLabel">РИВОК!</span>
           </button>
         </div>
       </div>
@@ -109,6 +109,11 @@
         </div>
 
         <div class="title-actions">
+          <div id="difficultyPicker" class="difficulty-picker" role="group" aria-label="Рівень складності">
+            <button type="button" class="diff-btn" data-difficulty="easy">Новачок</button>
+            <button type="button" class="diff-btn is-active" data-difficulty="normal">Рибалка</button>
+            <button type="button" class="diff-btn" data-difficulty="hard">Хижак</button>
+          </div>
           <button id="btnPlay" type="button" class="btn-play animate-pulse-btn">
             ▶ ПОЧАТИ ПОГОНЮ
           </button>
@@ -117,8 +122,8 @@
           </button>
           <div class="controls-card">
             <div class="controls-card-title">Керування</div>
-            <div>📱 <b>Телефон:</b> тягни пальцем для човна • авто-постріл або «ВОГОНЬ» • «РИВОК!»</div>
-            <div>💻 <b>ПК:</b> WASD / стрілки • миша + клік (помпа) • Пробіл (ривок)</div>
+            <div>📱 <b>Телефон:</b> тягнути пальцем для човна • кнопка «ВОГОНЬ» (1 тап = 1 куля) • кнопка «РИВОК!»</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ = 1 постріл • R — перезарядка • Пробіл — ривок</div>
           </div>
         </div>
       </div>
@@ -127,6 +132,7 @@
       <div id="pauseOverlay" class="modal-overlay pause-overlay hidden">
         <div class="pause-card">
           <h2 class="pause-title">ПАУЗА</h2>
+          <div id="pauseDifficultyBadge" class="pause-difficulty-badge">Складність: Рибалка</div>
           <button id="btnResume" type="button" class="btn-resume">
             ▶ ПРОДОВЖИТИ
           </button>

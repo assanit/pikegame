@@ -1,18 +1,18 @@
 import {
   W,
   H,
-  MAX_HP,
-  MAG_SIZE,
   SAVE_KEY,
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
+  getDifficultyConfig,
   RIVER,
   BOAT,
   WEAPON,
-  BOSS,
   TIMINGS
 } from './config.js';
 
 // =========================================================================
-// SAFE STORAGE WRAPPERS (no gameplay progress changes in v2.0)
+// SAFE STORAGE WRAPPERS
 // =========================================================================
 export function safeGet(key = SAVE_KEY, fallback = null) {
   try {
@@ -39,10 +39,37 @@ export function safeSet(key = SAVE_KEY, value = null) {
   }
 }
 
+export function loadSavedDifficulty() {
+  const saved = safeGet(SAVE_KEY, null);
+  if (saved && typeof saved === 'object' && typeof saved.difficulty === 'string' && DIFFICULTIES[saved.difficulty]) {
+    return saved.difficulty;
+  }
+  return DEFAULT_DIFFICULTY;
+}
+
+export function setDifficulty(diffKey) {
+  const validKey = typeof diffKey === 'string' && DIFFICULTIES[diffKey] ? diffKey : DEFAULT_DIFFICULTY;
+  state.difficulty = validKey;
+  const prev = safeGet(SAVE_KEY, null);
+  const isPlainObject = prev !== null && typeof prev === 'object' && !Array.isArray(prev);
+  const nextSave = {
+    ...(isPlainObject ? prev : {}),
+    difficulty: validKey
+  };
+  safeSet(SAVE_KEY, nextSave);
+  return validKey;
+}
+
+export function getActiveDifficulty() {
+  return getDifficultyConfig(state.difficulty);
+}
+
 // =========================================================================
 // GAME STATE FACTORIES
 // =========================================================================
-export function createBoatState(yRatio = BOAT.startYRatio) {
+export function createBoatState(yRatio = BOAT.startYRatio, diffKey = DEFAULT_DIFFICULTY) {
+  const diff = getDifficultyConfig(diffKey);
+  const maxHp = Math.max(1, BOAT.maxHp + diff.boatHpDelta);
   return {
     x: W / 2,
     y: H * yRatio,
@@ -50,9 +77,10 @@ export function createBoatState(yRatio = BOAT.startYRatio) {
     vy: 0,
     tilt: 0,
     angle: 0,
-    hp: MAX_HP,
+    hp: maxHp,
+    maxHp,
     invuln: 0,
-    ammo: MAG_SIZE,
+    ammo: WEAPON.magSize,
     reloading: false,
     reloadTimer: 0,
     reloadDur: WEAPON.reloadDur,
@@ -70,7 +98,8 @@ export function createBoatState(yRatio = BOAT.startYRatio) {
   };
 }
 
-export function createBossState(initialState = 'swim') {
+export function createBossState(initialState = 'swim', diffKey = DEFAULT_DIFFICULTY) {
+  const diff = getDifficultyConfig(diffKey);
   return {
     active: false,
     x: W / 2,
@@ -80,8 +109,8 @@ export function createBossState(initialState = 'swim') {
     angle: Math.PI / 2,
     targetX: W / 2,
     targetY: 165,
-    hp: BOSS.maxHp,
-    maxHp: BOSS.maxHp,
+    hp: diff.bossHp,
+    maxHp: diff.bossHp,
     phase: 1,
     state: initialState, // swim | wave | lunge_warn | lunge | dive | ambush_track | ambush_lock | breach | summon | whirlpool | stunned | chase_swim | chase_wave | chase_debris | chase_lunge_warn | chase_lunge | defeated
     stateT: 0,
@@ -108,10 +137,12 @@ export function createInitialState() {
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(pointer: coarse)').matches
       : false;
+  const difficulty = loadSavedDifficulty();
 
   return {
     mode: 'title', // title | intro | chase | transition | boss | victory | gameover
     paused: false,
+    difficulty,
     time: 0,
     scrollY: 0,
     distance: 0,
@@ -121,7 +152,6 @@ export function createInitialState() {
     hitStop: 0,
     flashAlpha: 0,
     bannerTimer: 0,
-    autoFire: true,
     isTouch: isCoarsePointer,
     introT: 0,
     introStage: 0,
@@ -136,10 +166,10 @@ export function createInitialState() {
     lakeFactor: 0,
 
     // Boat / Players
-    boat: createBoatState(0.72),
+    boat: createBoatState(0.72, difficulty),
 
     // Boss (Giant Pike)
-    boss: createBossState('swim'),
+    boss: createBossState('swim', difficulty),
 
     // Entity pools
     bullets: [],
@@ -254,6 +284,7 @@ export function spawnBankProps() {
 // STATE RESETS
 // =========================================================================
 export function resetCommon() {
+  const diff = getDifficultyConfig(state.difficulty);
   state.paused = false;
   state.distance = 0;
   state.score = 0;
@@ -263,12 +294,12 @@ export function resetCommon() {
   state.flashAlpha = 0;
   state.bannerTimer = 0;
   state.lakeFactor = 0;
-  state.spawnTimer = TIMINGS.initSpawnTimer;
+  state.spawnTimer = TIMINGS.initSpawnTimer / diff.spawnRateMult;
   state.obstacleTimer = TIMINGS.initObstacleTimer;
   state.pickupTimer = TIMINGS.initPickupTimer;
   state.riverPikeTimer = TIMINGS.initRiverPikeTimer;
 
-  state.boat = createBoatState(BOAT.startYRatio);
+  state.boat = createBoatState(BOAT.startYRatio, state.difficulty);
 
   state.bullets = [];
   state.enemyBullets = [];
@@ -281,7 +312,7 @@ export function resetCommon() {
   state.popups = [];
   spawnBankProps();
 
-  const boss = createBossState('chase_swim');
+  const boss = createBossState('chase_swim', state.difficulty);
   boss.y = -120;
   boss.attackCd = 2.5;
   boss.warnY = H * 0.6;
@@ -307,7 +338,7 @@ export function resetToMenu() {
   state.boat.y = H * BOAT.titleYRatio;
   state.boat.tilt = 0;
 
-  const boss = createBossState('swim');
+  const boss = createBossState('swim', state.difficulty);
   boss.active = true;
   boss.x = W / 2;
   boss.y = H * 0.31;

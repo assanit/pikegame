@@ -1,4 +1,4 @@
-import { W, H, BOAT, ENEMIES, BOSS } from './config.js';
+import { W, H, BOAT, ENEMIES, BOSS, getDifficultyConfig } from './config.js';
 import {
   state,
   getRiverBounds,
@@ -13,19 +13,22 @@ import { damageBoat } from './combat.js';
 // ENEMY SPAWNER & UPDATE (4 enemy types)
 // =========================================================================
 export function spawnEnemy(type, x = null, y = -38) {
+  const diff = getDifficultyConfig(state.difficulty);
+  const spd = diff.speedMult;
   const bounds = getRiverBounds(Math.max(40, y));
   const sx = x !== null ? x : bounds.left + 38 + Math.random() * Math.max(60, bounds.right - bounds.left - 76);
 
   if (type === 'pike') {
+    const hp = diff.enemyHp.pike;
     state.enemies.push({
       type: 'pike',
       x: sx,
       y,
       vx: 0,
-      vy: ENEMIES.pike.vyBase + Math.random() * ENEMIES.pike.vyRand,
+      vy: (ENEMIES.pike.vyBase + Math.random() * ENEMIES.pike.vyRand) * spd,
       r: ENEMIES.pike.r,
-      hp: ENEMIES.pike.hp,
-      maxHp: ENEMIES.pike.hp,
+      hp,
+      maxHp: hp,
       phase: Math.random() * Math.PI * 2,
       hurt: 0,
       score: ENEMIES.pike.score,
@@ -33,15 +36,16 @@ export function spawnEnemy(type, x = null, y = -38) {
       fireCd: 0
     });
   } else if (type === 'perch') {
+    const hp = diff.enemyHp.perch;
     state.enemies.push({
       type: 'perch',
       x: sx,
       y,
-      vx: (Math.random() - 0.5) * ENEMIES.perch.vxRange,
-      vy: ENEMIES.perch.vyBase + Math.random() * ENEMIES.perch.vyRand,
+      vx: (Math.random() - 0.5) * ENEMIES.perch.vxRange * spd,
+      vy: (ENEMIES.perch.vyBase + Math.random() * ENEMIES.perch.vyRand) * spd,
       r: ENEMIES.perch.r,
-      hp: ENEMIES.perch.hp,
-      maxHp: ENEMIES.perch.hp,
+      hp,
+      maxHp: hp,
       phase: Math.random() * Math.PI * 2,
       hurt: 0,
       score: ENEMIES.perch.score,
@@ -50,34 +54,36 @@ export function spawnEnemy(type, x = null, y = -38) {
     });
   } else if (type === 'spitter') {
     // Aggressive bream/catfish that spits water projectiles!
+    const hp = diff.enemyHp.spitter;
     state.enemies.push({
       type: 'spitter',
       x: sx,
       y,
       vx: 0,
-      vy: ENEMIES.spitter.vy,
+      vy: ENEMIES.spitter.vy * spd,
       r: ENEMIES.spitter.r,
-      hp: ENEMIES.spitter.hp,
-      maxHp: ENEMIES.spitter.hp,
+      hp,
+      maxHp: hp,
       phase: Math.random() * Math.PI * 2,
       hurt: 0,
       score: ENEMIES.spitter.score,
       angle: Math.PI / 2,
-      fireCd: ENEMIES.spitter.initFireCdBase + Math.random() * ENEMIES.spitter.initFireCdRand,
+      fireCd: (ENEMIES.spitter.initFireCdBase + Math.random() * ENEMIES.spitter.initFireCdRand) / spd,
       targetY: ENEMIES.spitter.targetYBase + Math.random() * ENEMIES.spitter.targetYRand
     });
   } else if (type === 'torpedo') {
     // Horizontal/aimed fast pike
+    const hp = diff.enemyHp.torpedo;
     const fromLeft = Math.random() < 0.5;
     state.enemies.push({
       type: 'torpedo',
       x: fromLeft ? -30 : W + 30,
       y: ENEMIES.torpedo.yBase + Math.random() * ENEMIES.torpedo.yRand,
-      vx: fromLeft ? ENEMIES.torpedo.speed : -ENEMIES.torpedo.speed,
+      vx: (fromLeft ? 1 : -1) * ENEMIES.torpedo.speed * spd,
       vy: 0,
       r: ENEMIES.torpedo.r,
-      hp: ENEMIES.torpedo.hp,
-      maxHp: ENEMIES.torpedo.hp,
+      hp,
+      maxHp: hp,
       phase: Math.random() * Math.PI * 2,
       hurt: 0,
       score: ENEMIES.torpedo.score,
@@ -90,6 +96,7 @@ export function spawnEnemy(type, x = null, y = -38) {
 
 export function updateEnemies(dt) {
   const b = state.boat;
+  const spd = getDifficultyConfig(state.difficulty).speedMult;
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const e = state.enemies[i];
     e.phase += dt * 7;
@@ -97,17 +104,18 @@ export function updateEnemies(dt) {
 
     if (e.type === 'pike') {
       const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
-      const speed = state.mode === 'boss' ? ENEMIES.pike.bossSpeed : ENEMIES.pike.chaseSpeed;
+      const speed = (state.mode === 'boss' ? ENEMIES.pike.bossSpeed : ENEMIES.pike.chaseSpeed) * spd;
       e.vx += (Math.cos(toBoat) * speed - e.vx) * Math.min(1, dt * 3.2);
       e.vy += (Math.sin(toBoat) * speed - e.vy) * Math.min(1, dt * 2.5);
-      if (state.mode === 'chase') e.vy = Math.max(e.vy, ENEMIES.pike.chaseMinVy);
+      if (state.mode === 'chase') e.vy = Math.max(e.vy, ENEMIES.pike.chaseMinVy * spd);
       e.x += e.vx * dt + Math.sin(e.phase) * ENEMIES.pike.wobbleAmp * dt;
       e.y += e.vy * dt;
       e.angle = Math.atan2(e.vy, e.vx);
     } else if (e.type === 'perch') {
       const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
-      e.vx += (Math.cos(toBoat) * ENEMIES.perch.speed - e.vx) * Math.min(1, dt * 2.4);
-      e.vy += (Math.sin(toBoat) * ENEMIES.perch.speed - e.vy) * Math.min(1, dt * 2.2);
+      const speed = ENEMIES.perch.speed * spd;
+      e.vx += (Math.cos(toBoat) * speed - e.vx) * Math.min(1, dt * 2.4);
+      e.vy += (Math.sin(toBoat) * speed - e.vy) * Math.min(1, dt * 2.2);
       e.x += e.vx * dt;
       e.y += e.vy * dt;
       e.angle = Math.atan2(e.vy, e.vx);
@@ -116,24 +124,26 @@ export function updateEnemies(dt) {
       if (e.y < e.targetY) {
         e.y += e.vy * dt;
       } else {
-        e.x += Math.sin(e.phase * 0.45) * ENEMIES.spitter.strafeAmp * dt;
-        if (state.mode === 'chase') e.y += ENEMIES.spitter.chaseDriftVy * dt;
+        e.x += Math.sin(e.phase * 0.45) * ENEMIES.spitter.strafeAmp * spd * dt;
+        if (state.mode === 'chase') e.y += ENEMIES.spitter.chaseDriftVy * spd * dt;
       }
       e.angle = Math.atan2(b.y - e.y, b.x - e.x);
       e.fireCd -= dt;
       if (e.fireCd <= 0 && dist < ENEMIES.spitter.fireRange && e.y > 40 && e.y < H - 100) {
         const a = Math.atan2(b.y - e.y, b.x - e.x);
+        const spitSpeed = ENEMIES.spitter.spitSpeed * spd;
         state.enemyBullets.push({
           type: 'spit',
           x: e.x + Math.cos(a) * 16,
           y: e.y + Math.sin(a) * 16,
-          vx: Math.cos(a) * ENEMIES.spitter.spitSpeed,
-          vy: Math.sin(a) * ENEMIES.spitter.spitSpeed,
+          vx: Math.cos(a) * spitSpeed,
+          vy: Math.sin(a) * spitSpeed,
           r: ENEMIES.spitter.spitRadius,
           life: ENEMIES.spitter.spitLife
         });
         spawnRipple(e.x, e.y, 4, 22, 'rgba(134,239,172,0.7)', 2);
-        e.fireCd = state.mode === 'boss' ? ENEMIES.spitter.fireCdBoss : ENEMIES.spitter.fireCdChase;
+        const baseCd = state.mode === 'boss' ? ENEMIES.spitter.fireCdBoss : ENEMIES.spitter.fireCdChase;
+        e.fireCd = baseCd / spd;
       }
     } else if (e.type === 'torpedo') {
       if (e.warnT > 0) {
@@ -164,6 +174,8 @@ export function updateEnemies(dt) {
 export function updateBoss(dt) {
   const boss = state.boss;
   const b = state.boat;
+  const diff = getDifficultyConfig(state.difficulty);
+  const spd = diff.speedMult;
   boss.tailPhase += dt * (8 + boss.phase * 1.6);
   if (boss.hurtFlash > 0) boss.hurtFlash -= dt;
   boss.stateT += dt;
@@ -202,8 +214,8 @@ export function updateBoss(dt) {
               type: 'wave',
               x: boss.x,
               y: boss.y + 34,
-              vx: Math.sin(a) * BOSS.chaseWaveVx,
-              vy: Math.cos(a) * BOSS.chaseWaveVy,
+              vx: Math.sin(a) * BOSS.chaseWaveVx * spd,
+              vy: Math.cos(a) * BOSS.chaseWaveVy * spd,
               r: BOSS.chaseWaveRadius,
               life: BOSS.chaseWaveLife
             });
@@ -219,7 +231,7 @@ export function updateBoss(dt) {
               x: boss.x + i * 32,
               y: boss.y + 30,
               vx: i * 55 + (Math.random() - 0.5) * 35,
-              vy: BOSS.chaseDebrisVyBase + Math.random() * BOSS.chaseDebrisVyRand,
+              vy: (BOSS.chaseDebrisVyBase + Math.random() * BOSS.chaseDebrisVyRand) * spd,
               r: BOSS.chaseDebrisRadius,
               rot: Math.random() * 3,
               rotSpeed: (Math.random() - 0.5) * 6,
@@ -234,7 +246,7 @@ export function updateBoss(dt) {
           boss.depth = 0.55;
           spawnPopup(boss.x, boss.y - 38, 'ОБЕРЕЖНО!', '#fda4af', 16);
         }
-        boss.attackCd = BOSS.chaseAttackCdBase + Math.random() * BOSS.chaseAttackCdRand;
+        boss.attackCd = (BOSS.chaseAttackCdBase + Math.random() * BOSS.chaseAttackCdRand) / spd;
       }
     } else if (boss.state === 'chase_wave' || boss.state === 'chase_debris') {
       if (boss.stateT > BOSS.chaseActionRecovery) {
@@ -252,7 +264,7 @@ export function updateBoss(dt) {
         spawnSplash(boss.x, boss.y, 18, 170, '#e0f7ff', 5);
       }
     } else if (boss.state === 'chase_lunge') {
-      boss.y += BOSS.chaseLungeSpeed * dt;
+      boss.y += BOSS.chaseLungeSpeed * spd * dt;
       boss.jawOpen = 1;
       boss.angle = Math.PI / 2;
       if (Math.random() < 0.7) spawnSplash(boss.x, boss.y + 20, 2, 90, '#e0f7ff', 3.5);
@@ -276,7 +288,7 @@ export function updateBoss(dt) {
   }
 
   // ------- FULL LAKE BOSS FIGHT (3 PHASES!) -------
-  const pSpeed = 1 + (boss.phase - 1) * BOSS.phaseSpeedStep;
+  const pSpeed = (1 + (boss.phase - 1) * BOSS.phaseSpeedStep) * spd;
 
   if (boss.state === 'swim') {
     boss.depth += (0 - boss.depth) * Math.min(1, dt * 4);
@@ -329,8 +341,8 @@ export function updateBoss(dt) {
         spawnPopup(boss.x, boss.y - 42, 'ДО МЕНЕ, ЗГРАЯ!', '#fde047', 17);
       }
       boss.attackCd = Math.max(
-        BOSS.attackCdMin,
-        BOSS.attackCdBase - (boss.phase - 1) * BOSS.attackCdPhaseStep
+        1.0,
+        Math.max(BOSS.attackCdMin, BOSS.attackCdBase - (boss.phase - 1) * BOSS.attackCdPhaseStep) / spd
       );
     }
   } else if (boss.state === 'dive') {
@@ -375,14 +387,15 @@ export function updateBoss(dt) {
       // Phase 2/3 breach also flings water waves radially
       if (boss.phase >= 2) {
         const cnt = boss.phase === 3 ? 8 : 6;
+        const breachWaveSpeed = BOSS.breachWaveSpeed * spd;
         for (let i = 0; i < cnt; i++) {
           const a = (i / cnt) * Math.PI * 2;
           state.enemyBullets.push({
             type: 'wave',
             x: boss.warnX,
             y: boss.warnY,
-            vx: Math.cos(a) * BOSS.breachWaveSpeed,
-            vy: Math.sin(a) * BOSS.breachWaveSpeed,
+            vx: Math.cos(a) * breachWaveSpeed,
+            vy: Math.sin(a) * breachWaveSpeed,
             r: BOSS.breachWaveRadius,
             life: BOSS.breachWaveLife
           });
@@ -398,10 +411,10 @@ export function updateBoss(dt) {
       spawnPopup(boss.x, boss.y - 40, 'ВІДКРИТА! СТРІЛЯЙ!', '#86efac', 15);
     }
   } else if (boss.state === 'stunned') {
-    // Great window to punish the giant pike with the pump shotgun!
+    // Great window to punish the giant pike with shots!
     boss.jawOpen = 0.25 + Math.sin(boss.stateT * 12) * 0.1;
     boss.angle += dt * 0.5;
-    if (boss.stateT >= BOSS.stunnedDur) {
+    if (boss.stateT >= diff.stunDur) {
       boss.state = 'swim';
       boss.stateT = 0;
     }
@@ -415,7 +428,7 @@ export function updateBoss(dt) {
       const spread = boss.phase === 1 ? 1.15 : 1.5;
       for (let i = 0; i < count; i++) {
         const a = baseA + (i / (count - 1) - 0.5) * spread;
-        const speed = BOSS.waveSpeedBase + boss.phase * BOSS.waveSpeedPhaseStep;
+        const speed = (BOSS.waveSpeedBase + boss.phase * BOSS.waveSpeedPhaseStep) * spd;
         state.enemyBullets.push({
           type: 'wave',
           x: boss.x + Math.cos(a) * 34,
@@ -450,9 +463,9 @@ export function updateBoss(dt) {
       spawnSplash(boss.x, boss.y, 20, 175, '#e0f7ff', 5);
     }
   } else if (boss.state === 'lunge') {
-    const spd = BOSS.lungeSpeedBase + boss.phase * BOSS.lungeSpeedPhaseStep;
-    boss.x += Math.cos(boss.angle) * spd * dt;
-    boss.y += Math.sin(boss.angle) * spd * dt;
+    const lungeSpd = (BOSS.lungeSpeedBase + boss.phase * BOSS.lungeSpeedPhaseStep) * spd;
+    boss.x += Math.cos(boss.angle) * lungeSpd * dt;
+    boss.y += Math.sin(boss.angle) * lungeSpd * dt;
     if (Math.random() < 0.7) spawnSplash(boss.x, boss.y, 2, 110, '#e0f7ff', 3.5);
     if (boss.x < -120 || boss.x > W + 120 || boss.y < -120 || boss.y > H + 120) {
       // Re-enter cleanly from top

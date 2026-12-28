@@ -5,8 +5,67 @@ export const MAX_DPR = 2;
 export const MAX_DT = 0.05;
 export const RIVER_LEN = 3800; // Distance to reach the lake
 export const MAX_HP = 5;
-export const MAG_SIZE = 6;
+export const MAG_SIZE = 8;
 export const SAVE_KEY = 'pikegame_save_v1';
+export const DEFAULT_DIFFICULTY = 'normal';
+
+export const DIFFICULTIES = {
+  easy: {
+    key: 'easy',
+    label: 'Новачок',
+    enemyHp: {
+      perch: 10,
+      torpedo: 10,
+      pike: 20, // maps to spec's smallPike
+      spitter: 30
+    },
+    bossHp: 360,
+    riverBossHpFloor: 0.65,
+    speedMult: 0.85,
+    spawnRateMult: 0.85,
+    stunDur: 1.8,
+    stunDmgMult: 1.35,
+    boatHpDelta: 1
+  },
+  normal: {
+    key: 'normal',
+    label: 'Рибалка',
+    enemyHp: {
+      perch: 20,
+      torpedo: 20,
+      pike: 30, // maps to spec's smallPike
+      spitter: 40
+    },
+    bossHp: 520,
+    riverBossHpFloor: 0.70,
+    speedMult: 1.0,
+    spawnRateMult: 1.0,
+    stunDur: 1.45,
+    stunDmgMult: 1.25,
+    boatHpDelta: 0
+  },
+  hard: {
+    key: 'hard',
+    label: 'Хижак',
+    enemyHp: {
+      perch: 30,
+      torpedo: 30,
+      pike: 40, // maps to spec's smallPike
+      spitter: 60
+    },
+    bossHp: 720,
+    riverBossHpFloor: 0.75,
+    speedMult: 1.2,
+    spawnRateMult: 1.2,
+    stunDur: 1.15,
+    stunDmgMult: 1.2,
+    boatHpDelta: -1
+  }
+};
+
+export function getDifficultyConfig(key = DEFAULT_DIFFICULTY) {
+  return DIFFICULTIES[key] || DIFFICULTIES[DEFAULT_DIFFICULTY];
+}
 
 export const RIVER = {
   bendFreq: 0.0022,
@@ -59,21 +118,25 @@ export const BOAT = {
 
 export const WEAPON = {
   magSize: MAG_SIZE,
+  bulletDamage: 10,
+  pelletsPerShot: 1,
+  fireCooldown: 0.18,
   reloadDur: 0.9,
+  smallEnemyKnockback: 28,
   boostReloadDur: 0.45,
   boostDur: 7.0,
-  pellets: 5,
+  pellets: 1,
   boostPellets: 7,
-  spread: 0.42,
+  spread: 0,
   boostSpread: 0.56,
-  pelletDmg: 9,
+  pelletDmg: 10,
   boostPelletDmg: 11,
   pelletSpeed: 620,
   boostPelletSpeed: 690,
   pelletRadius: 4.2,
   boostPelletRadius: 5,
   pelletLife: 0.72,
-  fireCd: 0.44,
+  fireCd: 0.18,
   boostFireCd: 0.3,
   muzzleOffset: 28,
   gunOffsetY: -14,

@@ -5,6 +5,7 @@ export const SFX = {
   ctx: null,
   muted: false,
   noiseBuf: null,
+  _shotGain: null,
 
   init() {
     if (!this.ctx) {
@@ -44,7 +45,7 @@ export const SFX = {
     return this.muted;
   },
 
-  _tone(freq, freqEnd, dur, type = 'sine', vol = 0.14, delay = 0) {
+  _tone(freq, freqEnd, dur, type = 'sine', vol = 0.14, delay = 0, dest = null) {
     if (this.muted || !this.ctx) return;
     const t = this.ctx.currentTime + delay;
     const o = this.ctx.createOscillator();
@@ -55,12 +56,12 @@ export const SFX = {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(vol, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.ctx.destination);
+    o.connect(g).connect(dest || this.ctx.destination);
     o.start(t);
     o.stop(t + dur + 0.02);
   },
 
-  _noise(dur, filterFreq, filterType = 'lowpass', vol = 0.18, delay = 0, q = 1) {
+  _noise(dur, filterFreq, filterType = 'lowpass', vol = 0.18, delay = 0, q = 1, dest = null) {
     if (this.muted || !this.ctx || !this.noiseBuf) return;
     const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
@@ -73,18 +74,39 @@ export const SFX = {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(vol, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f).connect(g).connect(this.ctx.destination);
+    src.connect(f).connect(g).connect(dest || this.ctx.destination);
     src.start(t);
     src.stop(t + dur + 0.02);
   },
 
   shotgun(boost = false) {
-    // Heavy boom
-    this._tone(boost ? 170 : 135, 36, 0.2, 'sawtooth', boost ? 0.24 : 0.2);
-    this._noise(0.18, boost ? 1900 : 1350, 'lowpass', 0.26, 0, 0.8);
-    // Iconic chk-chk pump rack slightly after blast
-    this._noise(0.045, 2200, 'bandpass', 0.11, 0.15, 2.5);
-    this._noise(0.055, 2900, 'bandpass', 0.12, 0.22, 3.0);
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Fade previous shot bus quickly to avoid muddy overlap on rapid 0.18s taps
+    if (this._shotGain) {
+      this._shotGain.gain.cancelScheduledValues(now);
+      this._shotGain.gain.setValueAtTime(Math.max(0.0001, this._shotGain.gain.value), now);
+      this._shotGain.gain.linearRampToValueAtTime(0.0001, now + 0.015);
+    }
+    const bus = this.ctx.createGain();
+    bus.gain.setValueAtTime(1, now);
+    bus.connect(this.ctx.destination);
+    this._shotGain = bus;
+
+    if (boost) {
+      // Heavy boom
+      this._tone(170, 36, 0.2, 'sawtooth', 0.24, 0, bus);
+      this._noise(0.18, 1900, 'lowpass', 0.26, 0, 0.8, bus);
+      // Iconic chk-chk pump rack slightly after blast
+      this._noise(0.045, 2200, 'bandpass', 0.11, 0.15, 2.5, bus);
+      this._noise(0.055, 2900, 'bandpass', 0.12, 0.22, 3.0, bus);
+    } else {
+      // Crisp single-shot timings fit cleanly inside 0.18s fire cooldown
+      this._tone(135, 36, 0.13, 'sawtooth', 0.2, 0, bus);
+      this._noise(0.12, 1350, 'lowpass', 0.26, 0, 0.8, bus);
+      this._noise(0.035, 2200, 'bandpass', 0.1, 0.095, 2.5, bus);
+      this._noise(0.04, 2900, 'bandpass', 0.11, 0.135, 3.0, bus);
+    }
   },
 
   reload() {

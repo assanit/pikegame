@@ -1,15 +1,14 @@
 import {
   W,
   H,
-  MAX_HP,
-  MAG_SIZE,
   BOAT,
   WEAPON,
   ENEMIES,
   OBSTACLES,
   PICKUPS,
   BOSS,
-  TIMINGS
+  TIMINGS,
+  getDifficultyConfig
 } from './config.js';
 import {
   state,
@@ -39,7 +38,7 @@ export function setCombatCallbacks({ onHudChange, onEnd, onBanner } = {}) {
 // =========================================================================
 export function startReload() {
   const b = state.boat;
-  if (b.reloading || b.ammo >= MAG_SIZE) return;
+  if (b.reloading || b.ammo >= WEAPON.magSize) return;
   b.reloading = true;
   b.reloadTimer = b.boostTimer > 0 ? WEAPON.boostReloadDur : b.reloadDur;
   SFX.reload();
@@ -111,17 +110,17 @@ export function getAutoAimAngle() {
 
 export function fireShotgun(forceAngle = null) {
   const b = state.boat;
-  if (b.fireCd > 0 || b.reloading) return;
+  if (b.fireCd > 0 || b.reloading) return false;
   if (b.ammo <= 0) {
     startReload();
-    return;
+    return false;
   }
 
   const angle = forceAngle !== null ? forceAngle : b.gunAngle;
   const isBoost = b.boostTimer > 0;
-  const pellets = isBoost ? WEAPON.boostPellets : WEAPON.pellets;
-  const spread = isBoost ? WEAPON.boostSpread : WEAPON.spread;
-  const dmg = isBoost ? WEAPON.boostPelletDmg : WEAPON.pelletDmg;
+  const pellets = isBoost ? WEAPON.boostPellets : WEAPON.pelletsPerShot;
+  const spread = isBoost ? WEAPON.boostSpread : 0;
+  const dmg = isBoost ? WEAPON.boostPelletDmg : WEAPON.bulletDamage;
   const speed = isBoost ? WEAPON.boostPelletSpeed : WEAPON.pelletSpeed;
 
   const muzzleX = b.x + Math.cos(angle) * WEAPON.muzzleOffset;
@@ -129,7 +128,8 @@ export function fireShotgun(forceAngle = null) {
 
   for (let i = 0; i < pellets; i++) {
     const t = pellets === 1 ? 0 : i / (pellets - 1) - 0.5;
-    const a = angle + t * spread + (Math.random() - 0.5) * 0.045;
+    const jitter = pellets === 1 ? 0 : (Math.random() - 0.5) * 0.045;
+    const a = angle + t * spread + jitter;
     state.bullets.push({
       x: muzzleX,
       y: muzzleY,
@@ -171,7 +171,7 @@ export function fireShotgun(forceAngle = null) {
   }
 
   b.ammo -= 1;
-  b.fireCd = isBoost ? WEAPON.boostFireCd : WEAPON.fireCd;
+  b.fireCd = isBoost ? WEAPON.boostFireCd : WEAPON.fireCooldown;
   b.recoil = 1;
   b.pumpAnim = 1;
   b.muzzleTimer = WEAPON.muzzleTimer;
@@ -181,6 +181,7 @@ export function fireShotgun(forceAngle = null) {
   if (b.ammo <= 0) {
     startReload();
   }
+  return true;
 }
 
 export function damageBoat(amount = 1, sourceText = '') {
@@ -251,7 +252,7 @@ export function spawnObstacle() {
 export function spawnPickup(x = null, y = -30, forceType = null) {
   const bounds = getRiverBounds(Math.max(40, y));
   const px = x !== null ? x : bounds.left + 48 + Math.random() * Math.max(60, bounds.right - bounds.left - 96);
-  const type = forceType || (state.boat.hp < MAX_HP && Math.random() < PICKUPS.healChanceWhenHurt ? 'heal' : 'boost');
+  const type = forceType || (state.boat.hp < state.boat.maxHp && Math.random() < PICKUPS.healChanceWhenHurt ? 'heal' : 'boost');
   state.pickups.push({ type, x: px, y, vy: PICKUPS.vyChase, r: PICKUPS.r, bob: Math.random() * 6 });
 }
 
@@ -273,7 +274,7 @@ export function updateBoat(dt) {
     b.reloadTimer -= dt;
     if (b.reloadTimer <= 0) {
       b.reloading = false;
-      b.ammo = MAG_SIZE;
+      b.ammo = WEAPON.magSize;
       SFX.reload();
     }
   }
@@ -331,35 +332,16 @@ export function updateBoat(dt) {
     spawnRipple(b.x + (Math.random() - 0.5) * 10, b.y + 30, 5, 28, 'rgba(255,255,255,0.42)', 1.8);
   }
 
-  // Aiming & Firing
+  // Aiming only — v2.1a firing is strictly edge-triggered via pointerdown handlers
   if (!state.isTouch && pointer.active && !pointer.draggingBoat && pointer.moved) {
     b.gunAngle = Math.atan2(pointer.y - (b.y + WEAPON.gunOffsetY), pointer.x - b.x);
   } else {
     b.gunAngle = getAutoAimAngle();
   }
-
-  const manualTouchFire = pointer.fireBtnDown;
-  const manualDesktopFire = pointer.down && !pointer.draggingBoat;
-  const shouldShoot = manualDesktopFire || manualTouchFire || state.autoFire;
-  if (shouldShoot && (state.mode === 'chase' || state.mode === 'boss')) {
-    if (state.autoFire && !manualDesktopFire && !manualTouchFire) {
-      // Only auto-fire when there's actually something to shoot (keeps shotgun rhythm crisp!)
-      const hasTarget =
-        state.enemies.some((e) => e.y > -5 && e.y < H) ||
-        (state.boss.active &&
-          state.boss.depth < BOSS.surfaceDepthLimit &&
-          state.boss.y > 0 &&
-          state.boss.y < H - 40);
-      if (hasTarget) {
-        fireShotgun(getAutoAimAngle());
-      }
-    } else {
-      fireShotgun(manualTouchFire ? getAutoAimAngle() : b.gunAngle);
-    }
-  }
 }
 
 export function updateBullets(dt) {
+  const diff = getDifficultyConfig(state.difficulty);
   for (let i = state.bullets.length - 1; i >= 0; i--) {
     const bul = state.bullets[i];
     bul.x += bul.vx * dt;
@@ -388,6 +370,30 @@ export function updateBullets(dt) {
               spawnPickup(e.x, e.y);
             }
             state.enemies.splice(j, 1);
+          } else {
+            // Light knockback for small enemies along bullet direction, clamped inside river/arena
+            let kx = bul.vx;
+            let ky = bul.vy;
+            let kLen = Math.hypot(kx, ky);
+            if (kLen < 0.001) {
+              kx = e.x - state.boat.x;
+              ky = e.y - state.boat.y;
+              kLen = Math.hypot(kx, ky);
+            }
+            if (kLen < 0.001) {
+              kx = 0;
+              ky = -1;
+              kLen = 1;
+            }
+            e.x += (kx / kLen) * WEAPON.smallEnemyKnockback;
+            e.y += (ky / kLen) * WEAPON.smallEnemyKnockback;
+            const clampedY = Math.max(16, Math.min(H - 60, e.y));
+            const eBounds = getRiverBounds(clampedY);
+            const padX = e.r + 10;
+            const minX = Math.max(padX, eBounds.left + padX);
+            const maxX = Math.min(W - padX, eBounds.right - padX);
+            e.x = Math.max(minX, Math.min(maxX, e.x));
+            e.y = clampedY;
           }
           break;
         }
@@ -413,7 +419,7 @@ export function updateBullets(dt) {
       }
     }
 
-    // Hit Boss (when above water!)
+    // Hit Boss (when above water! No knockback on boss in v2.1a)
     if (!remove && state.boss.active && state.boss.depth < BOSS.surfaceDepthLimit && state.mode !== 'transition') {
       const hitR = state.boss.state === 'stunned' ? BOSS.hitRadiusStunned : BOSS.hitRadius;
       if (Math.hypot(bul.x - state.boss.x, bul.y - state.boss.y) < hitR * state.boss.scale) {
@@ -422,11 +428,11 @@ export function updateBullets(dt) {
           state.mode === 'chase'
             ? BOSS.chaseDmgMult
             : state.boss.state === 'stunned'
-              ? BOSS.stunnedDmgMult
+              ? diff.stunDmgMult
               : 1;
         const actualDmg = Math.max(BOSS.minHitDmg, bul.dmg * mult);
-        // Don't drop boss below 68% HP during river chase so lake boss is still epic!
-        const minHp = state.mode === 'chase' ? Math.round(state.boss.maxHp * BOSS.chaseMinHpRatio) : 0;
+        // Gate boss HP during river chase according to active difficulty floor
+        const minHp = state.mode === 'chase' ? Math.round(state.boss.maxHp * diff.riverBossHpFloor) : 0;
         state.boss.hp = Math.max(minHp, state.boss.hp - actualDmg);
         state.boss.hurtFlash = 0.12;
         state.score += Math.round(actualDmg);
@@ -526,12 +532,12 @@ export function updatePickups(dt) {
     if (Math.hypot(p.x - b.x, p.y - b.y) < p.r + BOAT.pickupRadius) {
       SFX.pickup();
       if (p.type === 'heal') {
-        if (b.hp < MAX_HP) b.hp += 1;
+        if (b.hp < b.maxHp) b.hp += 1;
         else state.score += PICKUPS.fullHpBonusScore;
         spawnPopup(p.x, p.y, '+1 ЖИТТЯ ❤️', '#86efac', 16);
       } else {
         b.boostTimer = WEAPON.boostDur;
-        b.ammo = MAG_SIZE;
+        b.ammo = WEAPON.magSize;
         b.reloading = false;
         spawnPopup(p.x, p.y, 'СУПЕР-ЗАЛП! 🔥', '#fde047', 16);
       }

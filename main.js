@@ -4,13 +4,12 @@ import {
   MAX_DPR,
   MAX_DT,
   RIVER_LEN,
-  MAX_HP,
-  MAG_SIZE,
   RIVER,
   BOAT,
   WEAPON,
   BOSS,
-  TIMINGS
+  TIMINGS,
+  getDifficultyConfig
 } from './config.js';
 import {
   state,
@@ -23,7 +22,8 @@ import {
   spawnSplash,
   addBankRow,
   resetCommon,
-  resetToMenu
+  resetToMenu,
+  setDifficulty
 } from './state.js';
 import { SFX } from './audio.js';
 import {
@@ -62,6 +62,7 @@ const hudLeft = document.getElementById('hudLeft');
 const hudCenter = document.getElementById('hudCenter');
 const hpBar = document.getElementById('hpBar');
 const ammoBar = document.getElementById('ammoBar');
+const hudDifficultyBadge = document.getElementById('hudDifficultyBadge');
 const boostBadge = document.getElementById('boostBadge');
 const riverProgressWrap = document.getElementById('riverProgressWrap');
 const riverProgressFill = document.getElementById('riverProgressFill');
@@ -73,7 +74,6 @@ const scoreText = document.getElementById('scoreText');
 const btnMute = document.getElementById('btnMute');
 const btnPause = document.getElementById('btnPause');
 const bottomControls = document.getElementById('bottomControls');
-const btnAutoFire = document.getElementById('btnAutoFire');
 const btnReload = document.getElementById('btnReload');
 const btnFire = document.getElementById('btnFire');
 const btnDash = document.getElementById('btnDash');
@@ -82,9 +82,12 @@ const cutsceneOverlay = document.getElementById('cutsceneOverlay');
 const cutsceneCaption = document.getElementById('cutsceneCaption');
 const btnSkipIntro = document.getElementById('btnSkipIntro');
 const titleOverlay = document.getElementById('titleOverlay');
+const difficultyPicker = document.getElementById('difficultyPicker');
+const diffButtons = Array.from(difficultyPicker.querySelectorAll('.diff-btn'));
 const btnPlay = document.getElementById('btnPlay');
 const btnStartBoss = document.getElementById('btnStartBoss');
 const pauseOverlay = document.getElementById('pauseOverlay');
+const pauseDifficultyBadge = document.getElementById('pauseDifficultyBadge');
 const btnResume = document.getElementById('btnResume');
 const btnRestartPause = document.getElementById('btnRestartPause');
 const btnMenuPause = document.getElementById('btnMenuPause');
@@ -125,9 +128,20 @@ function hideBanner() {
   banner.classList.add('hidden');
 }
 
+function syncDifficultyUI() {
+  const diff = getDifficultyConfig(state.difficulty);
+  for (const btn of diffButtons) {
+    const active = btn.dataset.difficulty === diff.key;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  hudDifficultyBadge.textContent = diff.label;
+  pauseDifficultyBadge.textContent = `Складність: ${diff.label}`;
+}
+
 function updateFireButtonVisibility() {
   const playing = state.mode === 'chase' || state.mode === 'transition' || state.mode === 'boss';
-  const showManualFire = playing && state.isTouch && !state.autoFire;
+  const showManualFire = playing && state.isTouch;
   btnFire.classList.toggle('hidden', !showManualFire);
   if (!showManualFire) {
     pointer.fireBtnDown = false;
@@ -139,7 +153,7 @@ function updateFireButtonVisibility() {
 function updateHUD() {
   // HP hearts
   let hpHtml = '';
-  for (let i = 0; i < MAX_HP; i++) {
+  for (let i = 0; i < state.boat.maxHp; i++) {
     const full = i < state.boat.hp;
     hpHtml += `<span class="hp-heart${full ? '' : ' hp-heart-empty'}">❤️</span>`;
   }
@@ -150,7 +164,7 @@ function updateHUD() {
   if (state.boat.reloading) {
     ammoHtml = '<span class="ammo-reloading">ПЕРЕЗАРЯД...</span>';
   } else {
-    for (let i = 0; i < MAG_SIZE; i++) {
+    for (let i = 0; i < WEAPON.magSize; i++) {
       const has = i < state.boat.ammo;
       ammoHtml += `<span class="ammo-shell${has ? ' ammo-shell-full' : ''}"></span>`;
     }
@@ -489,7 +503,8 @@ function updateGameplay(dt) {
       } else {
         spawnEnemy('spitter');
       }
-      state.spawnTimer = TIMINGS.spawnIntervalBase + Math.random() * TIMINGS.spawnIntervalRand;
+      const diff = getDifficultyConfig(state.difficulty);
+      state.spawnTimer = (TIMINGS.spawnIntervalBase + Math.random() * TIMINGS.spawnIntervalRand) / diff.spawnRateMult;
     }
     state.pickupTimer -= dt;
     if (state.pickupTimer <= 0) {
@@ -822,11 +837,12 @@ canvas.addEventListener('pointerdown', (e) => {
         pointer.dragOffsetX = 0;
         pointer.dragOffsetY = BOAT.dragThumbOffsetY;
       }
-    } else if (!state.autoFire && !state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-      // Second-finger tap fires without conflicting with boat dragging
+    } else if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
+      // Second-finger tap fires 1 shot without conflicting with boat dragging
       fireShotgun(getAutoAimAngle());
     }
   } else {
+    if (e.button !== 0) return;
     state.isTouch = false;
     updateFireButtonVisibility();
     pointer.x = pos.x;
@@ -835,7 +851,7 @@ canvas.addEventListener('pointerdown', (e) => {
     pointer.downId = e.pointerId;
     pointer.active = true;
     if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-      // Desktop click fires shotgun toward cursor immediately
+      // Desktop LMB click fires exactly 1 shot toward cursor (edge-triggered)
       state.boat.gunAngle = Math.atan2(pos.y - (state.boat.y + WEAPON.gunOffsetY), pos.x - state.boat.x);
       fireShotgun(state.boat.gunAngle);
     }
@@ -890,6 +906,15 @@ window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
 
+// Difficulty selector buttons
+for (const btn of diffButtons) {
+  btn.addEventListener('click', () => {
+    setDifficulty(btn.dataset.difficulty);
+    resetToMenu();
+    syncDifficultyUI();
+  });
+}
+
 // UI Buttons
 btnPlay.addEventListener('click', startIntro);
 btnStartBoss.addEventListener('click', startBossDirectly);
@@ -907,16 +932,9 @@ btnMute.addEventListener('click', () => {
   btnMute.textContent = muted ? '🔇' : '🔊';
 });
 
-btnAutoFire.addEventListener('click', () => {
-  state.autoFire = !state.autoFire;
-  btnAutoFire.textContent = state.autoFire ? 'АВТО: ВКЛ' : 'АВТО: ВИКЛ';
-  btnAutoFire.className = state.autoFire
-    ? 'btn-tool btn-autofire-on'
-    : 'btn-tool btn-autofire-off';
-  updateFireButtonVisibility();
-});
-
-btnReload.addEventListener('click', () => {
+btnReload.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   if (!state.paused) startReload();
 });
 
@@ -928,6 +946,7 @@ btnFire.addEventListener('pointerdown', (e) => {
   pointer.firePointerId = e.pointerId;
   btnFire.classList.add('is-pressed');
   if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
+    // Strictly edge-triggered: 1 tap = 1 bullet
     fireShotgun(getAutoAimAngle());
   }
 });
@@ -942,4 +961,5 @@ btnDash.addEventListener('pointerdown', (e) => {
 
 // Initialize cleanly in menu
 goToMenu();
+syncDifficultyUI();
 requestAnimationFrame(loop);
