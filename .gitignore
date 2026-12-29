@@ -8,6 +8,9 @@ coverage/
 .env.*
 !.env.example
 secrets.*
+secrets/
+*service-account*.json
+gdrive-sa.json
 admob.local.*
 google-services.json
 GoogleService-Info.plist
