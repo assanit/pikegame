@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>МЕГАЩУКА 3/4 — Демо бою з босом (demo34)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="demo-root">
+    <div id="demoFrame" class="demo-frame">
+      <canvas id="demoCanvas" class="demo-canvas"></canvas>
+
+      <!-- Top HUD Bar -->
+      <div id="topBar" class="top-bar">
+        <div id="hudLeft" class="hud-left">
+          <div class="hp-armor-row">
+            <div id="hpBar" class="hud-pill"></div>
+            <div id="armorBar" class="hud-pill armor-pill"></div>
+          </div>
+          <div id="ammoBar" class="hud-pill ammo-pill"></div>
+          <div class="hud-meta-row">
+            <div id="specialHudBar" class="special-hud-pill">
+              <span class="special-hud-track">
+                <span id="specialHudFill" class="special-hud-fill"></span>
+              </span>
+              <span id="specialHudText" class="special-hud-text">СПЕЦ 0%</span>
+            </div>
+            <div id="demoBadge" class="demo-badge">demo34</div>
+          </div>
+        </div>
+
+        <div id="hudCenter" class="hud-center">
+          <div id="bossBarWrap" class="boss-bar-wrap">
+            <div class="boss-bar-labels">
+              <span>МЕГАЩУКА</span>
+              <span id="bossPhaseTag" class="boss-phase-tag">ФАЗА 1</span>
+            </div>
+            <div id="bossHpTrack" class="boss-hp-track">
+              <div id="bossHpFill" class="boss-hp-fill" style="width:100%"></div>
+              <div class="boss-divider boss-divider-1"></div>
+              <div class="boss-divider boss-divider-2"></div>
+            </div>
+          </div>
+          <div id="scoreText" class="score-text">0</div>
+        </div>
+
+        <div class="quick-actions">
+          <button id="btnRestartQuick" type="button" title="Перезапуск бою" aria-label="Перезапуск бою" class="btn-icon">↻</button>
+          <button id="btnFullscreen" type="button" title="На весь екран" aria-label="На весь екран" class="btn-icon btn-fullscreen"></button>
+          <button id="btnMute" type="button" title="Звук" aria-label="Звук" class="btn-icon">🔊</button>
+          <button id="btnPause" type="button" title="Пауза" aria-label="Пауза" class="btn-icon btn-pause-icon hidden">❚❚</button>
+        </div>
+      </div>
+
+      <!-- Bottom Right Touch Controls (Left half completely free for boat steering) -->
+      <div id="bottomControls" class="bottom-controls hidden">
+        <div id="fireZone" class="fire-zone hidden" aria-hidden="true"></div>
+        <div class="bottom-right-controls">
+          <div class="dash-reload-stack">
+            <button id="btnReload" type="button" class="btn-tool btn-reload" aria-label="Перезарядка">
+              <span>↻ ЗАРЯД</span>
+            </button>
+            <button id="btnDash" type="button" class="btn-dash" aria-label="Ривок — щит-хвиля і буст">
+              <span id="dashLabel">РИВОК!</span>
+            </button>
+          </div>
+          <div class="fire-special-stack">
+            <button id="btnSpecial" type="button" class="btn-special is-charging" disabled aria-label="Спецздібність Картеч">
+              <span class="btn-special-inner">
+                <span id="specialLabel" class="btn-special-label">СПЕЦ</span>
+                <span id="specialSub" class="btn-special-sub">0%</span>
+              </span>
+            </button>
+            <button id="btnFire" type="button" class="btn-fire hidden" aria-label="Вогонь">
+              <span class="btn-fire-label">🔥 ВОГОНЬ</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stage Banner -->
+      <div id="banner" class="stage-banner hidden">
+        <div id="bannerText" class="stage-banner-text"></div>
+      </div>
+
+      <!-- Start Overlay (over live animated river preview) -->
+      <div id="startOverlay" class="modal-overlay start-overlay">
+        <div class="start-card">
+          <div class="start-pill">ГОРИЗОНТАЛЬНЕ 3/4 ДЕМО • Рибалка (580 HP)</div>
+          <h1 class="start-title">МЕГА<span class="start-accent">ЩУКА</span></h1>
+          <div class="start-controls-hint">
+            <div>📱 <b>Телефон:</b> лівий палець — човен • праворуч — широка зона «ВОГОНЬ» (1 тап = 1 куля, утримання на «Картечі») • зліва від неї «РИВОК!» (щит-хвиля + буст) • зверху «СПЕЦ»</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — перезарядка • E — «Картеч» • Пробіл / Shift — щит-хвиля + буст • P / Esc — пауза</div>
+          </div>
+          <button id="btnStart" type="button" class="btn-primary">▶ ПОЧАТИ БІЙ</button>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div id="pauseOverlay" class="modal-overlay pause-overlay hidden">
+        <div class="pause-card">
+          <h2 class="pause-title">ПАУЗА</h2>
+          <button id="btnResume" type="button" class="btn-resume">▶ ПРОДОВЖИТИ</button>
+          <button id="btnRestartPause" type="button" class="btn-secondary">↻ ПОЧАТИ ЗНОВУ</button>
+        </div>
+      </div>
+
+      <!-- End Overlay (Victory / Game Over) -->
+      <div id="endOverlay" class="modal-overlay end-overlay hidden">
+        <div class="end-card">
+          <div id="endEmoji" class="end-emoji">🏆</div>
+          <div>
+            <h2 id="endTitle" class="end-title end-title-victory">ПЕРЕМОГА!</h2>
+            <p id="endSubtitle" class="end-subtitle">Щуку переможено!</p>
+          </div>
+          <div class="end-stats-grid">
+            <div class="stat-box">
+              <div class="stat-label">РАХУНОК</div>
+              <div id="endScore" class="stat-value">0</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">ЗБИТО РИБ</div>
+              <div id="endKills" class="stat-value stat-value-kills">0</div>
+            </div>
+          </div>
+          <button id="btnRestartEnd" type="button" class="btn-primary">↻ ЩЕ РАЗ БОС</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Non-blocking hint when viewed vertically on touch phones -->
+    <div id="portraitHint" class="portrait-hint" aria-hidden="true">
+      ↻ Поверніть телефон горизонтально для кращого огляду
+    </div>
+  </div>
+
+  <script type="module" src="./demo.js"></script>
+</body>
+</html>
