@@ -68,13 +68,16 @@
 
       <!-- Bottom Gameplay Touch / Quick Action Bar -->
       <div id="bottomControls" class="bottom-controls hidden">
-        <button id="btnDash" type="button" class="btn-dash" aria-label="Ривок">
-          <span id="dashLabel">РИВОК!</span>
-        </button>
+        <div id="fireZone" class="fire-zone hidden" aria-hidden="true"></div>
         <div class="bottom-right-controls">
-          <button id="btnReload" type="button" class="btn-tool btn-reload" aria-label="Перезарядка">
-            ↻ ЗАРЯД
-          </button>
+          <div class="dash-reload-stack">
+            <button id="btnReload" type="button" class="btn-tool btn-reload" aria-label="Перезарядка">
+              ↻ ЗАРЯД
+            </button>
+            <button id="btnDash" type="button" class="btn-dash" aria-label="Ривок — щит-хвиля і буст">
+              <span id="dashLabel">РИВОК!</span>
+            </button>
+          </div>
           <div class="fire-special-stack">
             <button id="btnSpecial" type="button" class="btn-special is-charging" disabled aria-label="Спецздібність Картеч">
               <span class="btn-special-inner">
@@ -83,7 +86,7 @@
               </span>
             </button>
             <button id="btnFire" type="button" class="btn-fire hidden" aria-label="Вогонь">
-              🔥 ВОГОНЬ
+              <span class="btn-fire-label">🔥 ВОГОНЬ</span>
             </button>
           </div>
         </div>
@@ -139,8 +142,8 @@
           </button>
           <div class="controls-card">
             <div class="controls-card-title">Керування</div>
-            <div>📱 <b>Телефон:</b> лівий палець — човен • «РИВОК!» — буст ×2 і невразливість (далі за пальцем) • «ВОГОНЬ» — 1 тап = 1 куля (утримання на «Картечі») • «СПЕЦ» — «Картеч» при 100%</div>
-            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — перезарядка • E — «Картеч» • Пробіл / Shift — ривок (×2 і невразливість)</div>
+            <div>📱 <b>Телефон:</b> лівий палець — човен • праворуч — широка зона «ВОГОНЬ» (1 тап = 1 куля, утримання на «Картечі») • зліва від неї «РИВОК!» — щит-хвиля + буст • зверху «СПЕЦ»</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — перезарядка • E — «Картеч» • Пробіл / Shift — ривок (щит-хвиля + буст)</div>
           </div>
         </div>
       </div>

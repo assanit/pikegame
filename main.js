@@ -36,6 +36,9 @@ import {
   activateSpecial,
   getAutoAimAngle,
   fireShotgun,
+  requestFireShot,
+  handleFirePress,
+  releaseFirePointer,
   spawnObstacle,
   spawnPickup,
   updateBoat,
@@ -81,6 +84,7 @@ const btnFullscreen = document.getElementById('btnFullscreen');
 const btnMute = document.getElementById('btnMute');
 const btnPause = document.getElementById('btnPause');
 const bottomControls = document.getElementById('bottomControls');
+const fireZone = document.getElementById('fireZone');
 const btnReload = document.getElementById('btnReload');
 const btnSpecial = document.getElementById('btnSpecial');
 const specialLabel = document.getElementById('specialLabel');
@@ -208,6 +212,7 @@ function updateFireButtonVisibility() {
   const playing = state.mode === 'chase' || state.mode === 'transition' || state.mode === 'boss';
   const showManualFire = playing && state.isTouch;
   btnFire.classList.toggle('hidden', !showManualFire);
+  fireZone.classList.toggle('hidden', !showManualFire);
   if (!showManualFire) {
     pointer.fireBtnDown = false;
     pointer.firePointerId = null;
@@ -303,7 +308,7 @@ function updateHUD() {
     bossPhaseTag.textContent = `ФАЗА ${state.boss.phase}`;
   }
 
-  btnDash.classList.toggle('is-active-dash', state.boat.dashTimer > 0);
+  btnDash.classList.toggle('is-active-dash', state.boat.dashTimer > 0 || state.boat.shieldInvulnTimer > 0);
   if (state.boat.dashCd > 0) {
     dashLabel.textContent = `${state.boat.dashCd.toFixed(1)}с`;
     btnDash.classList.add('is-cooldown');
@@ -975,7 +980,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') {
     state.isTouch = true;
     updateFireButtonVisibility();
-    if (!pointer.draggingBoat) {
+    // Recover seamlessly if a prior primary boatPointerId was lost without firing pointerup
+    if (!pointer.draggingBoat || (e.isPrimary && e.pointerId !== pointer.boatPointerId)) {
       pointer.x = pos.x;
       pointer.y = pos.y;
       pointer.active = true;
@@ -989,8 +995,8 @@ canvas.addEventListener('pointerdown', (e) => {
         pointer.dragOffsetY = BOAT.dragThumbOffsetY;
       }
     } else if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-      // Second-finger tap fires 1 shot without conflicting with boat dragging
-      fireShotgun(getAutoAimAngle());
+      // Second-finger tap fires 1 shot (with 0.12s buffer) without conflicting with boat dragging
+      requestFireShot(getAutoAimAngle());
     }
   } else {
     if (e.button !== 0) return;
@@ -1002,9 +1008,9 @@ canvas.addEventListener('pointerdown', (e) => {
     pointer.downId = e.pointerId;
     pointer.active = true;
     if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-      // Desktop LMB click fires 1 shot toward cursor (hold only auto-fires during active "Картеч")
+      // Desktop LMB click fires 1 shot toward cursor with 0.12s input buffer (hold only auto-fires during active "Картеч")
       state.boat.gunAngle = Math.atan2(pos.y - (state.boat.y + WEAPON.gunOffsetY), pos.x - state.boat.x);
-      fireShotgun(state.boat.gunAngle);
+      requestFireShot(state.boat.gunAngle);
     }
   }
 });
@@ -1034,9 +1040,7 @@ function releasePointer(e) {
     pointer.draggingBoat = false;
     pointer.boatPointerId = null;
   }
-  if (e.pointerId === pointer.firePointerId) {
-    pointer.fireBtnDown = false;
-    pointer.firePointerId = null;
+  if (releaseFirePointer(e.pointerId)) {
     btnFire.classList.remove('is-pressed');
   }
   if (e.pointerId === pointer.dashPointerId) {
@@ -1122,18 +1126,19 @@ btnSpecial.addEventListener('pointerdown', (e) => {
   }
 });
 
-btnFire.addEventListener('pointerdown', (e) => {
+function handleFirePointerDown(e) {
   e.preventDefault();
   e.stopPropagation();
   SFX.init();
-  pointer.fireBtnDown = true;
-  pointer.firePointerId = e.pointerId;
+  if (e.pointerId === pointer.boatPointerId) return;
   btnFire.classList.add('is-pressed');
-  if (!state.paused && (state.mode === 'chase' || state.mode === 'boss')) {
-    // Normal mode is strictly edge-triggered (1 tap = 1 bullet); "Картеч" also allows holding
-    fireShotgun(getAutoAimAngle());
-  }
-});
+  handleFirePress(e.pointerId, getAutoAimAngle());
+}
+
+btnFire.addEventListener('pointerdown', handleFirePointerDown);
+fireZone.addEventListener('pointerdown', handleFirePointerDown);
+btnFire.addEventListener('lostpointercapture', releasePointer);
+fireZone.addEventListener('lostpointercapture', releasePointer);
 
 btnDash.addEventListener('pointerdown', (e) => {
   e.preventDefault();

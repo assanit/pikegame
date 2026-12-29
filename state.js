@@ -87,12 +87,16 @@ export function createBoatState(yRatio = BOAT.startYRatio, diffKey = DEFAULT_DIF
     reloadTimer: 0,
     reloadDur: WEAPON.reloadDur,
     fireCd: 0,
+    fireBufferTimer: 0,
+    fireBufferAngle: null,
+    dryClickCd: 0,
     pumpAnim: 0,
     recoil: 0,
     gunAngle: -Math.PI / 2,
     oarPhase: 0,
     dashTimer: 0,
     dashCd: 0,
+    shieldInvulnTimer: 0,
     muzzleTimer: 0
   };
 }
@@ -186,6 +190,7 @@ export function createInitialState() {
     pickups: [],
     particles: [],
     ripples: [],
+    shieldWaves: [],
     shells: [],
     popups: [],
     bankProps: []
@@ -240,6 +245,10 @@ export function resetInput() {
   pointer.dashPointerId = null;
   pointer.fireBtnDown = false;
   pointer.firePointerId = null;
+  if (state && state.boat) {
+    state.boat.fireBufferTimer = 0;
+    state.boat.fireBufferAngle = null;
+  }
 }
 
 // =========================================================================
@@ -341,6 +350,7 @@ export function resetCommon() {
   state.pickups = [];
   state.particles = [];
   state.ripples = [];
+  state.shieldWaves = [];
   state.shells = [];
   state.popups = [];
   spawnBankProps();

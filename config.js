@@ -8,7 +8,7 @@ export const MAX_HP = 5;
 export const MAG_SIZE = 8;
 export const SAVE_KEY = 'pikegame_save_v1';
 export const DEFAULT_DIFFICULTY = 'normal';
-export const GAME_VERSION = 'v2.1c';
+export const GAME_VERSION = 'v2.1d';
 
 export const DIFFICULTIES = {
   easy: {
@@ -119,8 +119,11 @@ export const BOAT = {
 export const DASH = {
   speedMult: 2.0,
   boostDur: 0.38,
-  invulnDur: 0.40,
-  cooldown: 1.9
+  invulnDur: 0.55,
+  cooldown: 2.2,
+  waveRadius: 145,
+  wavePushPx: 85,
+  waveVisualDur: 0.36
 };
 
 export const WEAPON = {
@@ -128,6 +131,8 @@ export const WEAPON = {
   bulletDamage: 10,
   pelletsPerShot: 1,
   fireCooldown: 0.18,
+  fireBufferDur: 0.12,
+  dryClickCd: 0.22,
   reloadDur: 0.9,
   smallEnemyKnockback: 28,
   pellets: 1,

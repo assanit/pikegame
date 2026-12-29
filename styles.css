@@ -110,7 +110,7 @@ canvas {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  z-index: 35;
+  z-index: 45;
   gap: 0.5rem;
 }
 
@@ -396,7 +396,7 @@ canvas {
 }
 
 /* =========================================================================
-   BOTTOM CONTROLS (v2.1c Multi-touch Layout)
+   BOTTOM CONTROLS (v2.1d Right-side Multi-touch Layout)
    ========================================================================= */
 .bottom-controls {
   pointer-events: none;
@@ -405,14 +405,50 @@ canvas {
   z-index: 25;
 }
 
-.btn-dash {
+.fire-zone {
   pointer-events: auto;
   touch-action: none;
   position: absolute;
-  left: max(14px, calc(var(--safe-left) + 12px));
+  right: 0;
+  bottom: 0;
+  width: 48%;
+  height: 55%;
+  z-index: 1;
+  background: transparent;
+}
+
+.btn-dash *,
+.btn-fire *,
+.btn-special *,
+.btn-reload * {
+  pointer-events: none;
+}
+
+.bottom-right-controls {
+  pointer-events: none;
+  position: absolute;
+  right: max(14px, calc(var(--safe-right) + 12px));
   bottom: max(36px, calc(var(--safe-bottom) + 28px));
-  width: 72px;
-  height: 72px;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.dash-reload-stack {
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.btn-dash {
+  pointer-events: auto;
+  touch-action: none;
+  width: 66px;
+  height: 66px;
+  margin-bottom: 5px;
   border-radius: 9999px;
   display: flex;
   align-items: center;
@@ -420,7 +456,7 @@ canvas {
   text-align: center;
   padding: 0.25rem;
   background: rgba(6, 182, 212, 0.86);
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   line-height: 1.05;
   font-weight: 900;
   letter-spacing: 0.02em;
@@ -443,16 +479,6 @@ canvas {
 .btn-dash.is-active-dash {
   background: #a5f3fc;
   box-shadow: 0 0 0 4px rgba(103, 232, 249, 0.45), 0 0 18px rgba(186, 230, 253, 0.9);
-}
-
-.bottom-right-controls {
-  pointer-events: none;
-  position: absolute;
-  right: max(14px, calc(var(--safe-right) + 12px));
-  bottom: max(36px, calc(var(--safe-bottom) + 28px));
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
 }
 
 .btn-tool {
@@ -478,8 +504,8 @@ canvas {
 .btn-reload {
   pointer-events: auto;
   touch-action: none;
-  min-width: 56px;
-  min-height: 52px;
+  min-width: 58px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -613,6 +639,11 @@ canvas {
 
 .btn-fire:hover {
   background: #f87171;
+}
+
+.btn-fire-label {
+  display: block;
+  pointer-events: none;
 }
 
 .btn-fire:active,

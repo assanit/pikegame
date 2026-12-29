@@ -106,6 +106,11 @@ export const SFX = {
     this._noise(0.06, 2600, 'bandpass', 0.12, 0.12, 3.2);
   },
 
+  dryClick() {
+    this._noise(0.025, 2600, 'bandpass', 0.06, 0, 3.5);
+    this._tone(920, 420, 0.028, 'triangle', 0.045, 0);
+  },
+
   splash(big = false) {
     this._noise(big ? 0.55 : 0.24, big ? 900 : 1300, 'bandpass', big ? 0.26 : 0.12, 0, 0.7);
     if (big) this._tone(120, 42, 0.35, 'triangle', 0.18);
@@ -133,6 +138,13 @@ export const SFX = {
   dash() {
     this._noise(0.22, 1600, 'bandpass', 0.15, 0, 0.9);
     this._tone(220, 520, 0.15, 'sine', 0.08);
+  },
+
+  shieldWave() {
+    this._noise(0.28, 1450, 'bandpass', 0.17, 0, 0.85);
+    this._tone(180, 460, 0.18, 'sine', 0.11, 0);
+    this._tone(520, 260, 0.26, 'triangle', 0.12, 0.03);
+    this._tone(110, 68, 0.24, 'sine', 0.14, 0);
   },
 
   pickup() {

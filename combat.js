@@ -60,10 +60,67 @@ export function triggerDash() {
   b.dashTimer = DASH.boostDur;
   b.dashCd = DASH.cooldown;
   b.invuln = Math.max(b.invuln, DASH.invulnDur);
-  SFX.dash();
-  spawnSplash(b.x, b.y + 18, 16, 165, '#bae6fd', 4.8);
-  spawnRipple(b.x, b.y + 14, 10, 52, 'rgba(186, 230, 253, 0.85)', 3);
-  spawnPopup(b.x, b.y - 40, 'РИВОК!', '#67e8f9', 14);
+  b.shieldInvulnTimer = DASH.invulnDur;
+
+  const waveR = DASH.waveRadius;
+  state.shieldWaves.push({
+    x: b.x,
+    y: b.y,
+    r: 22,
+    maxR: waveR,
+    life: 0,
+    dur: DASH.waveVisualDur
+  });
+
+  // Clear nearby enemy waves, spits, and boss debris projectiles without altering boss phase/state
+  let clearedProjectiles = 0;
+  for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+    const eb = state.enemyBullets[i];
+    if (Math.hypot(eb.x - b.x, eb.y - b.y) <= waveR + (eb.r || 0)) {
+      spawnSplash(eb.x, eb.y, 6, 100, '#67e8f9', 3.2);
+      state.enemyBullets.splice(i, 1);
+      clearedProjectiles += 1;
+    }
+  }
+
+  // Push small enemies outward from the boat and clamp inside river/arena bounds
+  for (const e of state.enemies) {
+    const dx = e.x - b.x;
+    const dy = e.y - b.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= waveR + e.r) {
+      const nx = dist < 0.001 ? 0 : dx / dist;
+      const ny = dist < 0.001 ? -1 : dy / dist;
+      e.x += nx * DASH.wavePushPx;
+      e.y += ny * DASH.wavePushPx;
+      const clampedY = Math.max(16, Math.min(H - 60, e.y));
+      const eBounds = getRiverBounds(clampedY);
+      const padX = e.r + 10;
+      const minX = Math.max(padX, eBounds.left + padX);
+      const maxX = Math.min(W - padX, eBounds.right - padX);
+      e.x = Math.max(minX, Math.min(maxX, e.x));
+      e.y = clampedY;
+      spawnSplash(e.x, e.y, 6, 110, '#67e8f9', 3.4);
+    }
+  }
+
+  // Visual cue only for boss and obstacles (never remove or push them)
+  if (state.boss.active && state.boss.depth < BOSS.surfaceDepthLimit) {
+    const bossHitR = (state.boss.state === 'stunned' ? BOSS.hitRadiusStunned : BOSS.hitRadius) * state.boss.scale;
+    if (Math.hypot(state.boss.x - b.x, state.boss.y - b.y) <= waveR + bossHitR) {
+      spawnSplash(state.boss.x, state.boss.y, 8, 120, '#67e8f9', 3.6);
+    }
+  }
+  for (const o of state.obstacles) {
+    if (Math.hypot(o.x - b.x, o.y - b.y) <= waveR + o.r) {
+      spawnSplash(o.x, o.y, 5, 95, '#bae6fd', 3.0);
+    }
+  }
+
+  SFX.shieldWave();
+  spawnSplash(b.x, b.y + 18, 18, 175, '#bae6fd', 4.8);
+  spawnRipple(b.x, b.y, 16, waveR, 'rgba(103, 232, 249, 0.85)', 3.5);
+  spawnPopup(b.x, b.y - 40, clearedProjectiles > 0 ? 'ЩИТ-ХВИЛЯ!' : 'РИВОК!', '#67e8f9', 15);
   callbacks.onHudChange();
   return true;
 }
@@ -268,6 +325,50 @@ export function fireShotgun(forceAngle = null) {
   return true;
 }
 
+export function isInWideFireZone(normX, normY) {
+  return normX >= 0.52 && normY >= 0.45;
+}
+
+export function requestFireShot(forceAngle = null) {
+  if (state.paused || (state.mode !== 'chase' && state.mode !== 'boss')) return false;
+  const b = state.boat;
+  if (fireShotgun(forceAngle)) {
+    b.fireBufferTimer = 0;
+    b.fireBufferAngle = null;
+    return true;
+  }
+  if (b.reloading) {
+    if (b.reloadTimer <= WEAPON.fireBufferDur) {
+      b.fireBufferTimer = WEAPON.fireBufferDur;
+      b.fireBufferAngle = forceAngle;
+    } else if (b.dryClickCd <= 0) {
+      b.dryClickCd = WEAPON.dryClickCd;
+      SFX.dryClick();
+    }
+  } else if (b.fireCd > 0) {
+    b.fireBufferTimer = WEAPON.fireBufferDur;
+    b.fireBufferAngle = forceAngle;
+  }
+  return false;
+}
+
+export function handleFirePress(pointerId, angle = null) {
+  if (pointerId !== null && pointerId === pointer.boatPointerId) return false;
+  // Never block on a stale firePointerId; adopt the fresh press immediately
+  pointer.fireBtnDown = true;
+  pointer.firePointerId = pointerId;
+  return requestFireShot(angle);
+}
+
+export function releaseFirePointer(pointerId) {
+  if (pointer.firePointerId === pointerId) {
+    pointer.fireBtnDown = false;
+    pointer.firePointerId = null;
+    return true;
+  }
+  return false;
+}
+
 export function damageBoat(amount = 1, sourceText = '') {
   const b = state.boat;
   if (b.invuln > 0 || state.mode === 'victory' || state.mode === 'gameover') return;
@@ -366,18 +467,24 @@ export function spawnPickup(x = null, y = -30, { bypassChance = false } = {}) {
 // =========================================================================
 export function updateBoat(dt) {
   const b = state.boat;
+  const readyIn = b.reloading ? b.reloadTimer : b.fireCd;
+  const bufferBefore = b.fireBufferTimer;
 
-  if (b.invuln > 0) b.invuln -= dt;
-  if (b.fireCd > 0) b.fireCd -= dt;
+  if (b.invuln > 0) b.invuln = Math.max(0, b.invuln - dt);
+  if (b.shieldInvulnTimer > 0) b.shieldInvulnTimer = Math.max(0, b.shieldInvulnTimer - dt);
+  if (b.fireCd > 0) b.fireCd = Math.max(0, b.fireCd - dt);
+  if (b.dryClickCd > 0) b.dryClickCd = Math.max(0, b.dryClickCd - dt);
+  if (b.fireBufferTimer > 0) b.fireBufferTimer = Math.max(0, b.fireBufferTimer - dt);
   if (b.pumpAnim > 0) b.pumpAnim = Math.max(0, b.pumpAnim - dt * 3.8);
   if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - dt * 6);
-  if (b.muzzleTimer > 0) b.muzzleTimer -= dt;
+  if (b.muzzleTimer > 0) b.muzzleTimer = Math.max(0, b.muzzleTimer - dt);
   if (b.dashCd > 0) b.dashCd = Math.max(0, b.dashCd - dt);
 
   if (b.reloading) {
     b.reloadTimer -= dt;
     if (b.reloadTimer <= 0) {
       b.reloading = false;
+      b.reloadTimer = 0;
       b.ammo = WEAPON.magSize;
       SFX.reload();
       callbacks.onHudChange();
@@ -448,6 +555,28 @@ export function updateBoat(dt) {
     b.gunAngle = Math.atan2(pointer.y - (b.y + WEAPON.gunOffsetY), pointer.x - b.x);
   } else {
     b.gunAngle = getAutoAimAngle();
+  }
+
+  // Consume buffered tap on the first frame the weapon/reload becomes ready
+  if (
+    bufferBefore > 0 &&
+    bufferBefore + 1e-6 >= readyIn &&
+    !state.paused &&
+    (state.mode === 'chase' || state.mode === 'boss') &&
+    b.fireCd <= 0 &&
+    !b.reloading
+  ) {
+    const bufferedAngle =
+      b.fireBufferAngle !== null
+        ? b.fireBufferAngle
+        : state.isTouch
+          ? getAutoAimAngle()
+          : b.gunAngle;
+    b.fireBufferTimer = 0;
+    b.fireBufferAngle = null;
+    fireShotgun(bufferedAngle);
+  } else if (b.fireBufferTimer <= 0) {
+    b.fireBufferAngle = null;
   }
 
   // Hold-to-fire is enabled ONLY during active buckshot special ("Картеч")
@@ -845,6 +974,11 @@ export function updateParticles(dt) {
     r.life += dt;
     if (r.life >= r.dur) state.ripples.splice(i, 1);
   }
+  for (let i = state.shieldWaves.length - 1; i >= 0; i--) {
+    const w = state.shieldWaves[i];
+    w.life += dt;
+    if (w.life >= w.dur) state.shieldWaves.splice(i, 1);
+  }
   for (let i = state.shells.length - 1; i >= 0; i--) {
     const s = state.shells[i];
     s.life -= dt;
@@ -994,14 +1128,30 @@ export function drawEnemyBullets(ctx) {
 
 export function drawBoatAndFishermen(ctx) {
   const b = state.boat;
-  // Invulnerability blink
-  if (b.invuln > 0 && Math.floor(b.invuln * 14) % 2 === 0 && b.dashTimer <= 0) return;
+  // Invulnerability blink (never hide boat during dash or shield-wave invulnerability)
+  if (b.invuln > 0 && Math.floor(b.invuln * 14) % 2 === 0 && b.dashTimer <= 0 && b.shieldInvulnTimer <= 0) return;
 
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.rotate(b.tilt);
 
   const isIntroCalm = state.mode === 'intro' && state.introT < TIMINGS.introStage3End;
+
+  // Translucent cyan shield aura during shield-wave invulnerability (outside hull so armor outline stays crisp)
+  if (b.shieldInvulnTimer > 0) {
+    const pulse = 0.72 + Math.sin(state.time * 36) * 0.22;
+    ctx.save();
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
+    ctx.strokeStyle = `rgba(103, 232, 249, ${pulse.toFixed(2)})`;
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 36, 51, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Dash dodge-boost shimmer aura & stern foam glow
   if (b.dashTimer > 0) {
@@ -1296,6 +1446,32 @@ export function drawBulletsAndEffects(ctx) {
     ctx.lineWidth = r.lineW;
     ctx.beginPath();
     ctx.arc(r.x, r.y, r.r + (r.maxR - r.r) * p, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Expanding cyan shield shockwaves
+  for (const w of state.shieldWaves) {
+    const p = Math.min(1, w.life / w.dur);
+    const ease = 1 - (1 - p) * (1 - p);
+    const radius = w.r + (w.maxR - w.r) * ease;
+    const alpha = Math.max(0, 1 - p);
+    ctx.save();
+    ctx.fillStyle = `rgba(34, 211, 238, ${(0.15 * alpha).toFixed(3)})`;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = 12;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 5 * (1 - p * 0.45);
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = `rgba(224, 247, 255, ${(0.82 * alpha).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, radius * 0.88, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
