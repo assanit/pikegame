@@ -91,6 +91,8 @@ function isHardMode() {
   return state.difficulty === 'hard';
 }
 
+const BOAT_BASE_SPEED = 428; // +38% vs 310 px/s for responsive 16:9 dodging
+
 const BOAT_CFG = {
   maxHp: 5,
   maxArmor: 2,
@@ -100,8 +102,10 @@ const BOAT_CFG = {
   muzzleNormY: 0.26,
   minX: 88,
   maxX: 525,
-  speed: 310,
-  accelLerp: 12,
+  speed: BOAT_BASE_SPEED,
+  accelLerp: 28,
+  decelLerp: 34,
+  reverseLerp: 42,
   dragLerp: 13,
   dragVelScale: 11,
   hurtInvuln: 1.25,
@@ -796,7 +800,9 @@ const joystick = {
   active: false,
   moveX: 0,
   moveY: 0,
-  deadzone: 0.12
+  deadzone: 0.07,
+  fullRadius: 0.68,
+  curveExp: 0.75
 };
 
 const flowStreaks = Array.from({ length: 30 }, (_, i) => {
@@ -1086,7 +1092,7 @@ function getVisualRiverBottomY(x) {
 }
 
 function getEnemyMinY(x, type) {
-  const extra = type === 'spitter' ? 48 : type === 'perch' ? 40 : 36;
+  const extra = type === 'spitter' ? 66 : type === 'perch' ? 56 : 52;
   const baseTop = getRiverTopY(x) + extra;
   const coveX = state.river ? state.river.coveX : 0;
   if (state.mode === 'approach' && x < coveX) {
@@ -1151,8 +1157,8 @@ function resetJoystick(stopBoat = false) {
   joystick.active = false;
   joystick.moveX = 0;
   joystick.moveY = 0;
-  if (joystickStick) joystickStick.style.transform = 'translate3d(0px, 0px, 0)';
   if (joystickBase) joystickBase.classList.remove('is-active');
+  if (joystickStick) joystickStick.style.transform = 'translate3d(0px, 0px, 0)';
   if (
     stopBoat &&
     state.boat &&
@@ -2109,6 +2115,20 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
   const rawY = yOverride !== null ? yOverride : topY + Math.random() * Math.max(40, botY - topY);
   const sy = Math.max(topY, Math.min(botY, rawY));
 
+  let targetX = 0;
+  if (type === 'spitter') {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      targetX = 560 + Math.random() * 190;
+      const crowded = state.enemies.some(
+        (other) =>
+          other.type === 'spitter' &&
+          Math.abs(other.targetX - targetX) < 56 &&
+          Math.abs(other.y - sy) < 68
+      );
+      if (!crowded) break;
+    }
+  }
+
   const base = {
     type,
     x: sx,
@@ -2129,7 +2149,7 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
     snapTimer: 0,
     snapCd: 0,
     warnT: type === 'torpedo' ? cfg.warnT : 0,
-    targetX: type === 'spitter' ? 560 + Math.random() * 190 : 0,
+    targetX,
     _lastKbShotId: null
   };
   state.enemies.push(base);
@@ -2863,9 +2883,24 @@ function updateBoat(dt) {
     my /= mLen;
   }
   const moveSpd = BOAT_CFG.speed * speedMult;
-  const accel = BOAT_CFG.accelLerp * (isDashing ? DASH.speedMult : 1);
-  b.vx += (mx * moveSpd - b.vx) * Math.min(1, dt * accel);
-  b.vy += (my * moveSpd - b.vy) * Math.min(1, dt * accel);
+  const targetVx = mx * moveSpd;
+  const targetVy = my * moveSpd;
+  const rateX =
+    (mx === 0
+      ? BOAT_CFG.decelLerp
+      : targetVx * b.vx < -1
+      ? BOAT_CFG.reverseLerp
+      : BOAT_CFG.accelLerp) * (isDashing ? DASH.speedMult : 1);
+  const rateY =
+    (my === 0
+      ? BOAT_CFG.decelLerp
+      : targetVy * b.vy < -1
+      ? BOAT_CFG.reverseLerp
+      : BOAT_CFG.accelLerp) * (isDashing ? DASH.speedMult : 1);
+  b.vx += (targetVx - b.vx) * (1 - Math.exp(-rateX * dt));
+  b.vy += (targetVy - b.vy) * (1 - Math.exp(-rateY * dt));
+  if (mx === 0 && Math.abs(b.vx) < 4) b.vx = 0;
+  if (my === 0 && Math.abs(b.vy) < 4) b.vy = 0;
   b.x += b.vx * dt;
   b.y += b.vy * dt;
 
@@ -2876,8 +2911,8 @@ function updateBoat(dt) {
   b.y = Math.max(minY, Math.min(maxY, b.y));
 
   // Tilt smoothly with vertical motion
-  const targetTilt = Math.max(-0.14, Math.min(0.14, b.vy * 0.00045));
-  b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * 10);
+  const targetTilt = Math.max(-0.14, Math.min(0.14, b.vy * 0.00034));
+  b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * 12);
 
   // Stern foam wake puffs & ripples (stronger during shield-wave boost)
   const wakeEmitRate = isBoosted ? 26 : 12;
@@ -3376,7 +3411,55 @@ function updateEnemies(dt) {
     if (e.type !== 'torpedo' || e.warnT <= 0) {
       e.y = Math.max(getEnemyMinY(e.x, e.type), Math.min(getEnemyMaxY(e.x), e.y));
     }
+  }
 
+  // Soft pairwise separation so enemies (especially spitters) never stack in one spot
+  for (let i = 0; i < state.enemies.length; i++) {
+    const a = state.enemies[i];
+    if (a.type === 'torpedo' && a.warnT > 0) continue;
+    for (let j = i + 1; j < state.enemies.length; j++) {
+      const bEn = state.enemies[j];
+      if (bEn.type === 'torpedo' && bEn.warnT > 0) continue;
+      const bothSpitter = a.type === 'spitter' && bEn.type === 'spitter';
+      const oneSpitter = a.type === 'spitter' || bEn.type === 'spitter';
+      const minDist = bothSpitter
+        ? Math.max(a.r + bEn.r + 34, 86)
+        : oneSpitter
+        ? a.r + bEn.r + 22
+        : a.r + bEn.r + 14;
+      let dx = bEn.x - a.x;
+      let dy = bEn.y - a.y;
+      let dist = Math.hypot(dx, dy);
+      if (dist < minDist) {
+        let nx;
+        let ny;
+        if (dist < 0.001) {
+          nx = 0;
+          ny = (i + j) % 2 === 0 ? 1 : -1;
+        } else {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        const overlapFrac = (minDist - dist) / minDist;
+        const push = (bothSpitter ? 145 : 95) * overlapFrac * dt;
+        const px = nx * push * 0.75;
+        const py = ny * push * 1.15;
+        const aOnScreen = a.x < W - 18;
+        const bOnScreen = bEn.x < W - 18;
+        a.x -= px;
+        bEn.x += px;
+        a.y -= py;
+        bEn.y += py;
+        if (aOnScreen) a.x = Math.min(W - 18, a.x);
+        if (bOnScreen) bEn.x = Math.min(W - 18, bEn.x);
+        a.y = Math.max(getEnemyMinY(a.x, a.type), Math.min(getEnemyMaxY(a.x), a.y));
+        bEn.y = Math.max(getEnemyMinY(bEn.x, bEn.type), Math.min(getEnemyMaxY(bEn.x), bEn.y));
+      }
+    }
+  }
+
+  for (let i = state.enemies.length - 1; i >= 0; i--) {
+    const e = state.enemies[i];
     if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + BOAT_CFG.hitRadiusEnemy) {
       damageBoat(1, 'УКУС!');
       spawnSplash(e.x, e.y, 12, 130, '#e0f7ff', 4);
@@ -5102,7 +5185,9 @@ function drawDebugOverlay() {
       : `${state.boss.state}${state.boss.state === 'dive_approach' ? '/' + state.boss.diveSub : ''} P${state.boss.phase}`;
   const diveStr = state.boss.state === 'dive_approach' ? ` dive:${state.boss.diveRemainingSec.toFixed(2)}s` : '';
   const targetStr = ` target:(${Math.round(state.boss.warnX)},${Math.round(state.boss.warnY)})`;
-  const diag = `DIFF:${state.difficulty} | MODE:${state.mode} ${pct}% | ${bossStateStr} | HP:${Math.round(state.boss.hp)}/${state.boss.maxHp}${diveStr}${targetStr}`;
+  const boatSpd = Math.round(Math.hypot(state.boat.vx, state.boat.vy));
+  const joyStr = ` | spd:${boatSpd}/${BOAT_BASE_SPEED} joy:(${joystick.moveX.toFixed(2)},${joystick.moveY.toFixed(2)})`;
+  const diag = `DIFF:${state.difficulty} | MODE:${state.mode} ${pct}% | ${bossStateStr} | HP:${Math.round(state.boss.hp)}/${state.boss.maxHp}${diveStr}${targetStr}${joyStr}`;
 
   ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
   const tw = Math.min(W - 16, ctx.measureText(diag).width + 14);
@@ -5668,12 +5753,13 @@ function updateJoystickFromClient(clientX, clientY) {
   const visY = dist > 0.001 ? (dy / dist) * clamped : 0;
   joystickStick.style.transform = `translate3d(${visX.toFixed(1)}px, ${visY.toFixed(1)}px, 0)`;
 
-  const norm = Math.min(1, dist / maxR);
-  if (norm <= joystick.deadzone || dist <= 0.001) {
+  const rawNorm = dist / maxR;
+  if (rawNorm <= joystick.deadzone || dist <= 0.001) {
     joystick.moveX = 0;
     joystick.moveY = 0;
   } else {
-    const mag = Math.min(1, (norm - joystick.deadzone) / (1 - joystick.deadzone));
+    const norm = Math.min(1, (rawNorm - joystick.deadzone) / (joystick.fullRadius - joystick.deadzone));
+    const mag = Math.min(1, Math.pow(norm, joystick.curveExp));
     joystick.moveX = (dx / dist) * mag;
     joystick.moveY = (dy / dist) * mag;
   }
