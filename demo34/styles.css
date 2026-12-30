@@ -265,13 +265,17 @@ canvas {
 .hud-center {
   flex: 1 1 auto;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-width: 0;
-  max-width: 310px;
+  max-width: 370px;
 }
 
 .boss-bar-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   background: rgba(2, 12, 20, 0.64);
   backdrop-filter: blur(4px);
@@ -332,13 +336,22 @@ canvas {
 }
 
 .score-text {
-  margin-top: 2px;
+  flex-shrink: 0;
+  margin-top: 0;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: rgba(2, 12, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 900;
   color: #ffffff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .quick-actions {
@@ -392,13 +405,70 @@ canvas {
 }
 
 /* =========================================================================
-   BOTTOM RIGHT TOUCH CONTROLS (v2.1d layout — left half 100% free)
+   BOTTOM TOUCH CONTROLS (Left virtual joystick + Right action buttons)
    ========================================================================= */
 .bottom-controls {
   pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: 25;
+}
+
+.joystick-zone {
+  pointer-events: auto;
+  touch-action: none;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 38%;
+  height: 56%;
+  z-index: 2;
+  background: transparent;
+}
+
+.joystick-base {
+  pointer-events: none;
+  position: absolute;
+  left: max(18px, calc(var(--safe-left) + 14px));
+  bottom: max(16px, calc(var(--safe-bottom) + 12px));
+  width: 112px;
+  height: 112px;
+  border-radius: 9999px;
+  opacity: 0.3;
+  background: radial-gradient(circle, rgba(2, 18, 28, 0.42) 0%, rgba(14, 116, 144, 0.24) 100%);
+  border: 2px solid rgba(186, 230, 253, 0.72);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(2, 12, 20, 0.45);
+  transition: opacity 110ms ease, box-shadow 110ms ease, border-color 110ms ease;
+}
+
+.joystick-base.is-active {
+  opacity: 0.52;
+  border-color: rgba(165, 243, 252, 0.95);
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.42), inset 0 0 16px rgba(34, 211, 238, 0.28);
+}
+
+.joystick-ring-ticks {
+  position: absolute;
+  inset: 14px;
+  border-radius: 9999px;
+  border: 1px dashed rgba(186, 230, 253, 0.4);
+  pointer-events: none;
+}
+
+.joystick-stick {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  margin-top: -24px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 32%, #e0f7ff 0%, #38bdf8 52%, #0284c7 100%);
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  will-change: transform;
+  pointer-events: none;
 }
 
 .fire-zone {
@@ -911,6 +981,8 @@ canvas {
 }
 
 .approach-progress-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   background: rgba(2, 12, 20, 0.64);
   backdrop-filter: blur(4px);
@@ -1152,7 +1224,7 @@ canvas {
    ========================================================================= */
 .dev-panel {
   position: absolute;
-  top: calc(max(8px, var(--safe-top)) + 44px);
+  top: calc(max(8px, var(--safe-top)) + 48px);
   right: max(10px, var(--safe-right));
   z-index: 48;
   pointer-events: none;
@@ -1258,7 +1330,13 @@ canvas {
   }
 
   .hud-center {
-    max-width: 220px;
+    max-width: 268px;
+    gap: 4px;
+  }
+
+  .score-text {
+    padding: 2px 7px;
+    font-size: 0.66rem;
   }
 
   .approach-progress-wrap {
@@ -1271,8 +1349,9 @@ canvas {
   }
 
   .dev-panel {
-    top: calc(max(5px, var(--safe-top)) + 36px);
+    top: calc(max(5px, var(--safe-top)) + 40px);
     right: max(6px, var(--safe-right));
+    max-width: calc(100% - 175px);
   }
 
   .dev-pill-btn,
@@ -1282,8 +1361,22 @@ canvas {
   }
 
   .dev-toast {
-    top: calc(max(5px, var(--safe-top)) + 70px);
+    top: calc(max(5px, var(--safe-top)) + 74px);
     right: max(6px, var(--safe-right));
+  }
+
+  .joystick-base {
+    width: 98px;
+    height: 98px;
+    left: max(12px, calc(var(--safe-left) + 10px));
+    bottom: max(12px, calc(var(--safe-bottom) + 10px));
+  }
+
+  .joystick-stick {
+    width: 42px;
+    height: 42px;
+    margin-left: -21px;
+    margin-top: -21px;
   }
 
   .start-card {
@@ -1316,5 +1409,19 @@ canvas {
 
   .diff-btn-meta {
     font-size: 0.54rem;
+  }
+}
+
+@media (max-width: 560px), (max-height: 340px) {
+  .joystick-base {
+    width: 86px;
+    height: 86px;
+  }
+
+  .joystick-stick {
+    width: 38px;
+    height: 38px;
+    margin-left: -19px;
+    margin-top: -19px;
   }
 }

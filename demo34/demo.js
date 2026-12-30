@@ -301,6 +301,9 @@ const PICKUP_CFG = {
 // =========================================================================
 const ASSET_PATHS = {
   bgRiver: './assets/bg_river.jpg',
+  bgBankScroll: './assets/bg_bank_scroll.jpg',
+  bgWaterScroll: './assets/bg_water_scroll.jpg',
+  fgCattails: './assets/fg_cattails_cluster.png',
   boat: './assets/boat.png',
   bossSwimA: './assets/boss_pike_swim_a.png',
   bossSwimB: './assets/boss_pike_swim_b.png',
@@ -330,7 +333,7 @@ const SPRITE_ALIGN = {
   bossAttack: { drawScale: 1.06, anchorX: 0.52, anchorY: 0.46 },
   bossDive: { drawScale: 1.16, anchorX: 0.48, anchorY: 0.48 },
   enemyPerch: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.515 },
-  enemyPerch2: { drawScale: 0.94, anchorX: 0.5, anchorY: 0.52 },
+  enemyPerch2: { drawScale: 0.94, anchorX: 0.5, anchorY: 0.53 },
   enemyTorpedo: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.56 },
   enemyTorpedo2: { drawScale: 0.99, anchorX: 0.5, anchorY: 0.49 },
   enemyPike: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.5 },
@@ -354,8 +357,23 @@ const ENEMY_REF_H = {
 // Measured open-mouth lips coordinate on enemy_spitter_spit.png (facing LEFT)
 const SPITTER_MOUTH_NORM = { x: 0.1, y: 0.616 };
 
+// Dynamic river scroll geometry (in 960x540 canvas space)
+const RIVER_SCROLL_SHORE_Y = 184;
+const BANK_DRAW_H = 214;
+const BANK_TILE_W = 960;
+const WATER_TOP_Y = 182;
+const WATER_DRAW_H = H - WATER_TOP_Y;
+const WATER_TILE_W = 960;
+const WATER_SCROLL_BASE = 148;
+const BANK_PARALLAX = 0.35;
+const COVE_SEAM_W = 88;
+
 const assets = {};
 const silhouetteCache = {};
+const riverCache = {
+  bankFeathered: null,
+  coveLeftEdge: null
+};
 
 function makeSilhouetteCanvas(img, color, outlineExpand = 0) {
   const pad = outlineExpand;
@@ -379,6 +397,39 @@ function makeSilhouetteCanvas(img, color, outlineExpand = 0) {
   return c;
 }
 
+function makeFeatheredBankCanvas(img) {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'destination-in';
+  const grad = g.createLinearGradient(0, c.height * 0.84, 0, c.height);
+  grad.addColorStop(0, 'rgba(0,0,0,1)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over';
+  return c;
+}
+
+function makeFeatheredCoveEdgeCanvas(img) {
+  const edgeW = Math.max(8, Math.round(img.naturalWidth * (COVE_SEAM_W / W)));
+  const c = document.createElement('canvas');
+  c.width = edgeW;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, edgeW, img.naturalHeight, 0, 0, edgeW, img.naturalHeight);
+  g.globalCompositeOperation = 'destination-in';
+  const grad = g.createLinearGradient(0, 0, edgeW, 0);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, edgeW, c.height);
+  g.globalCompositeOperation = 'source-over';
+  return c;
+}
+
 function loadAssets() {
   for (const [key, src] of Object.entries(ASSET_PATHS)) {
     const img = new Image();
@@ -386,6 +437,10 @@ function loadAssets() {
     img.onload = () => {
       if (key === 'boat') {
         silhouetteCache.boatArmor = makeSilhouetteCanvas(img, '#22d3ee', 8);
+      } else if (key === 'bgBankScroll') {
+        riverCache.bankFeathered = makeFeatheredBankCanvas(img);
+      } else if (key === 'bgRiver') {
+        riverCache.coveLeftEdge = makeFeatheredCoveEdgeCanvas(img);
       } else if (key.startsWith('boss') || key.startsWith('enemy')) {
         silhouetteCache[key + 'Flash'] = makeSilhouetteCanvas(img, '#ffffff', 0);
       }
@@ -638,6 +693,9 @@ const btnDevTeaser = document.getElementById('btnDevTeaser');
 const btnDevBoss = document.getElementById('btnDevBoss');
 const devToast = document.getElementById('devToast');
 const bottomControls = document.getElementById('bottomControls');
+const joystickZone = document.getElementById('joystickZone');
+const joystickBase = document.getElementById('joystickBase');
+const joystickStick = document.getElementById('joystickStick');
 const fireZone = document.getElementById('fireZone');
 const btnReload = document.getElementById('btnReload');
 const btnDash = document.getElementById('btnDash');
@@ -726,10 +784,7 @@ const pointer = {
   y: H * 0.5,
   down: false,
   downId: null,
-  draggingBoat: false,
   boatPointerId: null,
-  dragOffsetX: 0,
-  dragOffsetY: 0,
   dashPointerId: null,
   fireBtnDown: false,
   firePointerId: null,
@@ -737,23 +792,65 @@ const pointer = {
   active: false
 };
 
-const flowStreaks = Array.from({ length: 22 }, (_, i) => ({
-  x: Math.random() * W,
-  laneT: (i + 0.5) / 22,
-  len: 46 + Math.random() * 68,
-  speed: 85 + Math.random() * 75,
-  phase: Math.random() * Math.PI * 2
-}));
+const joystick = {
+  active: false,
+  moveX: 0,
+  moveY: 0,
+  deadzone: 0.12
+};
+
+const flowStreaks = Array.from({ length: 30 }, (_, i) => {
+  const laneT = (i + 0.5) / 30;
+  return {
+    x: Math.random() * W,
+    laneT,
+    len: 36 + laneT * 52 + Math.random() * 34,
+    speed: (78 + Math.random() * 44) * (0.62 + laneT * 0.78),
+    phase: Math.random() * Math.PI * 2,
+    tier: i % 3 // 0: crisp crest, 1: cyan ribbon, 2: soft foam band
+  };
+});
 
 // Lightweight foreground water sheen & foam ribbons drifting over submerged silhouettes
-const foregroundSheen = Array.from({ length: 18 }, (_, i) => ({
-  x: Math.random() * W,
-  laneT: (i + 0.5) / 18,
-  len: 38 + Math.random() * 76,
-  speed: 112 + Math.random() * 90,
-  phase: Math.random() * Math.PI * 2,
-  kind: i % 3 // 0: sunlight glint, 1: turquoise sheen band, 2: thin froth line
+const foregroundSheen = Array.from({ length: 18 }, (_, i) => {
+  const laneT = (i + 0.5) / 18;
+  return {
+    x: Math.random() * W,
+    laneT,
+    len: 34 + laneT * 42 + Math.random() * 38,
+    speed: (102 + Math.random() * 54) * (0.68 + laneT * 0.68),
+    phase: Math.random() * Math.PI * 2,
+    kind: i % 3 // 0: sunlight glint, 1: turquoise sheen band, 2: thin froth line
+  };
+});
+
+// Reusable current markers drifting right -> left (leaves, twigs, foam clusters, bubbles, duckweed)
+const DEBRIS_KINDS = ['leaf', 'twig', 'foam', 'bubble', 'duckweed'];
+const riverDebris = Array.from({ length: 24 }, (_, i) => {
+  const laneT = 0.06 + Math.random() * 0.88;
+  return {
+    kind: DEBRIS_KINDS[i % DEBRIS_KINDS.length],
+    x: Math.random() * W,
+    laneT,
+    speed: (96 + Math.random() * 48) * (0.65 + laneT * 0.72),
+    rot: Math.random() * Math.PI * 2,
+    vrot: (Math.random() - 0.5) * 2.1,
+    size: 2.6 + laneT * 2.4 + Math.random() * 1.4,
+    phase: Math.random() * Math.PI * 2
+  };
+});
+
+// Reusable circular buffer of stern foam wake puffs (no per-frame allocation)
+const boatWakePool = Array.from({ length: 16 }, () => ({
+  active: false,
+  x: 0,
+  y: 0,
+  life: 0,
+  dur: 0.45,
+  r: 6,
+  boost: false
 }));
+let wakePoolIdx = 0;
 
 let nextShotId = 0;
 
@@ -933,6 +1030,75 @@ function getBossHitInfo() {
   return { x: boss.x, y, radius, isDeepDive, isStun };
 }
 
+function createRiverState() {
+  return {
+    bankScrollX: 0,
+    waterScrollX: 0,
+    coveX: W,
+    seamCattailSpawned: false,
+    cattailSpawnCd: 1.8,
+    cattails: Array.from({ length: 3 }, () => ({
+      active: false,
+      x: W + 160,
+      y: H + 18,
+      scale: 0.9,
+      flipX: false,
+      speedMult: 1.25,
+      swayPhase: Math.random() * Math.PI * 2,
+      isSeamMask: false
+    }))
+  };
+}
+
+function clearForegroundCattails() {
+  if (!state.river) return;
+  for (const c of state.river.cattails) c.active = false;
+  state.river.seamCattailSpawned = false;
+}
+
+function clearBoatWakePool() {
+  for (const wp of boatWakePool) wp.active = false;
+  wakePoolIdx = 0;
+}
+
+function emitBoatWake(x, y, boost = false) {
+  const wp = boatWakePool[wakePoolIdx];
+  wakePoolIdx = (wakePoolIdx + 1) % boatWakePool.length;
+  wp.active = true;
+  wp.x = x;
+  wp.y = y;
+  wp.life = 0;
+  wp.dur = boost ? 0.52 : 0.42;
+  wp.r = boost ? 9 + Math.random() * 6 : 6 + Math.random() * 4;
+  wp.boost = boost;
+}
+
+function getVisualRiverTopY(x) {
+  const coveX = state.river ? state.river.coveX : 0;
+  if (x < coveX) return RIVER_SCROLL_SHORE_Y;
+  return getRiverTopY(x - coveX);
+}
+
+function getVisualRiverBottomY(x) {
+  const coveX = state.river ? state.river.coveX : 0;
+  if (x < coveX) return H - 14;
+  return getRiverBottomY(x - coveX);
+}
+
+function getEnemyMinY(x, type) {
+  const extra = type === 'spitter' ? 48 : type === 'perch' ? 40 : 36;
+  const baseTop = getRiverTopY(x) + extra;
+  const coveX = state.river ? state.river.coveX : 0;
+  if (state.mode === 'approach' && x < coveX) {
+    return Math.max(baseTop, RIVER_SCROLL_SHORE_Y + extra - 8);
+  }
+  return baseTop;
+}
+
+function getEnemyMaxY(x) {
+  return getRiverBottomY(x) - 24;
+}
+
 const isCoarsePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)').matches : false;
 
 const state = {
@@ -958,6 +1124,7 @@ const state = {
   specialSpawnTimer: 5.5,
   boat: null,
   boss: null,
+  river: createRiverState(),
   approach: createApproachState(),
   whirlpools: [],
   tailWaves: [],
@@ -979,12 +1146,35 @@ function isGameplayMode() {
   return state.mode === 'approach' || state.mode === 'boss';
 }
 
+function resetJoystick(stopBoat = false) {
+  pointer.boatPointerId = null;
+  joystick.active = false;
+  joystick.moveX = 0;
+  joystick.moveY = 0;
+  if (joystickStick) joystickStick.style.transform = 'translate3d(0px, 0px, 0)';
+  if (joystickBase) joystickBase.classList.remove('is-active');
+  if (
+    stopBoat &&
+    state.boat &&
+    !keys['ArrowLeft'] &&
+    !keys['ArrowRight'] &&
+    !keys['ArrowUp'] &&
+    !keys['ArrowDown'] &&
+    !keys['KeyA'] &&
+    !keys['KeyD'] &&
+    !keys['KeyW'] &&
+    !keys['KeyS']
+  ) {
+    state.boat.vx = 0;
+    state.boat.vy = 0;
+  }
+}
+
 function resetInput() {
   for (const k of Object.keys(keys)) delete keys[k];
   pointer.down = false;
   pointer.downId = null;
-  pointer.draggingBoat = false;
-  pointer.boatPointerId = null;
+  resetJoystick(true);
   pointer.dashPointerId = null;
   pointer.fireBtnDown = false;
   pointer.firePointerId = null;
@@ -1030,6 +1220,9 @@ function resetMatch(mode = 'approach') {
   state.obstacleSpawnTimer = mode === 'approach' ? 2.4 : 3.2;
   state.healSpawnTimer = 5.4;
   state.specialSpawnTimer = 6.0;
+  state.river = createRiverState();
+  state.river.coveX = mode === 'approach' ? W : 0;
+  clearBoatWakePool();
   state.approach = createApproachState();
   state.whirlpools = [];
   state.tailWaves = [];
@@ -1069,8 +1262,10 @@ function startBossDirect() {
   SFX.init();
   state.lastStartMode = 'boss';
   resetMatch('boss');
+  state.river.coveX = 0;
+  clearForegroundCattails();
   SFX.roar();
-  spawnSplash(state.boss.x, state.boss.y + 42, 24, 180, '#dcf7ff', 5.5);
+  spawnSplash(state.boss.x, state.boss.y + 38, 16, 175, '#dcf7ff', 4.0);
   showBanner(`БІЙ З МЕГАЩУКОЮ! ${state.boss.maxHp} HP`, 2.2);
 }
 
@@ -1085,6 +1280,8 @@ function enterBossBattleFromApproach() {
     state.approach.teaserTotalDamage
   );
   state.mode = 'boss';
+  state.river.coveX = 0;
+  clearForegroundCattails();
   state.whirlpools = [];
   state.tailWaves = [];
   state.enemies = [];
@@ -1099,7 +1296,7 @@ function enterBossBattleFromApproach() {
   state.enemySpawnTimer = 2.6;
   state.obstacleSpawnTimer = 3.6;
   SFX.roar();
-  spawnSplash(state.boss.x, state.boss.y + 42, 28, 195, '#dcf7ff', 5.8);
+  spawnSplash(state.boss.x, state.boss.y + 38, 18, 185, '#dcf7ff', 4.2);
   spawnRipple(state.boss.x, state.boss.y + 16, 18, 118, 'rgba(224,247,255,0.88)', 4);
   showBanner(`МЕГАЩУКА! ${state.boss.hp} / ${state.boss.maxHp} HP`, 2.3);
   syncUI();
@@ -1145,20 +1342,26 @@ function spawnRipple(x, y, r = 10, maxR = 46, color = 'rgba(255,255,255,0.55)', 
   state.ripples.push({ x, y, r, maxR, color, lineW, life: 0, dur: 0.62 });
 }
 
-function spawnSplash(x, y, count = 12, speed = 135, color = '#e0f7ff', size = 4) {
+function spawnSplash(x, y, count = 12, speed = 135, color = '#e0f7ff', size = 4, spreadX = 0) {
+  const maxParticles = 140;
   for (let i = 0; i < count; i++) {
+    if (state.particles.length >= maxParticles) state.particles.shift();
     const a = Math.random() * Math.PI * 2;
-    const s = (0.3 + Math.random() * 0.9) * speed;
+    const s = (0.35 + Math.random() * 0.85) * speed;
+    const ringR = 6 + Math.random() * 12;
+    const ox = Math.cos(a) * ringR + (spreadX > 0 ? (Math.random() - 0.5) * 2 * spreadX : 0);
+    const oy = Math.sin(a) * ringR * 0.48;
     state.particles.push({
-      x,
-      y,
+      x: x + ox,
+      y: y + oy,
       vx: Math.cos(a) * s,
-      vy: Math.sin(a) * s - 28,
-      r: size * (0.5 + Math.random() * 0.85),
+      vy: Math.sin(a) * s - 32,
+      r: Math.min(4.8, size * (0.45 + Math.random() * 0.65)),
       color,
       life: 0,
-      dur: 0.32 + Math.random() * 0.32,
-      gravity: 190
+      dur: 0.28 + Math.random() * 0.26,
+      gravity: 210,
+      isDroplet: true
     });
   }
 }
@@ -1305,6 +1508,11 @@ function devJumpToTeaser() {
     state.approach.teaser2Triggered = false;
     startTeaser(1);
   }
+  state.river.coveX = W;
+  state.river.seamCattailSpawned = false;
+  state.river.waterScrollX = (state.approach.progress * 3200) % WATER_TILE_W;
+  state.river.bankScrollX = (state.approach.progress * 3200 * BANK_PARALLAX) % BANK_TILE_W;
+  clearForegroundCattails();
   syncUI();
   updateHUD();
   syncDevUI();
@@ -1314,6 +1522,8 @@ function devJumpToTeaser() {
 function devJumpToBoss() {
   dev.frozen = false;
   dev.stepQueue = 0;
+  state.river.coveX = 0;
+  clearForegroundCattails();
   if (state.mode === 'approach') {
     state.approach.progress = 1;
     state.approach.elapsed = LEVEL1_PACE.approachDuration;
@@ -1329,7 +1539,7 @@ function devJumpToBoss() {
       boss.stateT = 0;
       boss.spriteKey = 'bossDive';
       SFX.splash(true);
-      spawnSplash(boss.x - 24, boss.y + 12, 20, 165, '#bae6fd', 5);
+      spawnSplash(boss.x - 16, boss.y + 14, 16, 155, '#bae6fd', 4.0, 32);
     } else if (boss.phase === 1) {
       boss.phase = 2;
       boss.hp = Math.round(boss.maxHp * 0.65);
@@ -1345,7 +1555,7 @@ function devJumpToBoss() {
       boss.stateT = 0;
       boss.spriteKey = 'bossDive';
       SFX.splash(true);
-      spawnSplash(boss.x - 24, boss.y + 12, 20, 165, '#bae6fd', 5);
+      spawnSplash(boss.x - 16, boss.y + 14, 16, 155, '#bae6fd', 4.0, 32);
     }
     updateHUD();
   }
@@ -1354,14 +1564,16 @@ function devJumpToBoss() {
 }
 
 function updateFireVisibility() {
-  const playing = isGameplayMode();
+  const playing = isGameplayMode() && !state.paused;
   const showTouch = playing && state.isTouch;
   btnFire.classList.toggle('hidden', !showTouch);
   fireZone.classList.toggle('hidden', !showTouch);
+  joystickZone.classList.toggle('hidden', !showTouch);
   if (!showTouch) {
     pointer.fireBtnDown = false;
     pointer.firePointerId = null;
     btnFire.classList.remove('is-pressed');
+    resetJoystick(false);
   }
 }
 
@@ -1766,7 +1978,7 @@ function triggerDash() {
       e.x += nx * DASH.wavePushPx;
       e.y += ny * DASH.wavePushPx;
       e.x = Math.max(40, Math.min(W - 24, e.x));
-      e.y = Math.max(getRiverTopY(e.x) + 12, Math.min(getRiverBottomY(e.x) - 18, e.y));
+      e.y = Math.max(getEnemyMinY(e.x, e.type), Math.min(getEnemyMaxY(e.x), e.y));
       spawnSplash(e.x, e.y, 6, 110, '#67e8f9', 3.4);
     }
   }
@@ -1892,9 +2104,10 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
   const diff = getDifficultyConfig();
   const enemyHp = diff.enemyHp[type] || cfg.hp;
   const sx = xOverride !== null ? xOverride : W + 62;
-  const topY = getRiverTopY(W - 40) + 28;
-  const botY = getRiverBottomY(W - 40) - 28;
-  const sy = yOverride !== null ? yOverride : topY + Math.random() * Math.max(40, botY - topY);
+  const topY = getEnemyMinY(W - 40, type);
+  const botY = getEnemyMaxY(W - 40);
+  const rawY = yOverride !== null ? yOverride : topY + Math.random() * Math.max(40, botY - topY);
+  const sy = Math.max(topY, Math.min(botY, rawY));
 
   const base = {
     type,
@@ -1922,14 +2135,47 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
   state.enemies.push(base);
 }
 
+function isNearBossRockZone(y) {
+  const boss = state.boss;
+  if (!boss || !boss.active) return false;
+  if (Math.abs(y - boss.y) < 92) return true;
+  if (
+    (boss.state === 'dive_approach' || boss.state === 'breach_jump') &&
+    Math.abs(y - boss.warnY) < 92
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function spawnObstacle(requireSafeCorridor = false) {
-  const type = Math.random() < 0.52 ? 'log' : 'rock';
-  const cfg = OBSTACLE_CFG[type];
+  const inBoss = state.mode === 'boss' && state.boss && state.boss.active;
+  let type = inBoss ? (Math.random() < 0.35 ? 'rock' : 'log') : (Math.random() < 0.52 ? 'log' : 'rock');
+  let cfg = OBSTACLE_CFG[type];
   const topY = getRiverTopY(W - 40) + 32;
   const botY = getRiverBottomY(W - 40) - 32;
-  const sy = requireSafeCorridor
-    ? findSafeObstacleY(cfg.r, W - 40)
-    : topY + Math.random() * Math.max(40, botY - topY);
+  let sy = null;
+
+  if (requireSafeCorridor) {
+    sy = findSafeObstacleY(cfg.r, W - 40);
+  } else if (inBoss && type === 'rock') {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const cy = topY + Math.random() * Math.max(40, botY - topY);
+      if (!isNearBossRockZone(cy)) {
+        sy = cy;
+        break;
+      }
+    }
+    if (sy === null) {
+      // Fall back to a destructible log outside the boss emergence band or skip
+      type = 'log';
+      cfg = OBSTACLE_CFG.log;
+      sy = findSafeObstacleY(cfg.r, W - 40);
+    }
+  } else {
+    sy = topY + Math.random() * Math.max(40, botY - topY);
+  }
+
   if (sy === null) return false;
   state.obstacles.push({
     type,
@@ -1945,6 +2191,38 @@ function spawnObstacle(requireSafeCorridor = false) {
   return true;
 }
 
+function findSafePickupSpawnPos(force = false) {
+  const topY = getRiverTopY(W - 40) + 38;
+  const botY = getRiverBottomY(W - 40) - 34;
+  const minPickupDist = 86;
+
+  const isClear = (px, py) => {
+    for (const p of state.pickups) {
+      if (Math.hypot(px - p.x, py - p.y) < minPickupDist) return false;
+    }
+    for (const o of state.obstacles) {
+      if (Math.hypot(px - o.x, py - o.y) < o.r + PICKUP_CFG.r + 36) return false;
+    }
+    return true;
+  };
+
+  for (let i = 0; i < 20; i++) {
+    const px = W + 52 + (i >= 12 ? (i - 11) * 28 : 0);
+    const py = topY + Math.random() * Math.max(40, botY - topY);
+    if (isClear(px, py)) return { x: px, y: py };
+  }
+
+  if (!force) return null;
+
+  // Guaranteed pickup: offset further right/along channel until clear of active pickups/obstacles
+  for (let step = 1; step <= 8; step++) {
+    const px = W + 52 + step * 52;
+    const py = topY + ((step * 0.37) % 1) * Math.max(40, botY - topY);
+    if (isClear(px, py)) return { x: px, y: py };
+  }
+  return { x: W + 148, y: (topY + botY) * 0.5 };
+}
+
 function spawnHealPickup(force = false) {
   const b = state.boat;
   const needsHp = b.hp < b.maxHp;
@@ -1954,12 +2232,12 @@ function spawnHealPickup(force = false) {
     const chance = needsHp ? PICKUP_CFG.healChanceWhenHurt : PICKUP_CFG.armorChanceWhenFullHp;
     if (Math.random() >= chance) return false;
   }
-  const topY = getRiverTopY(W - 40) + 38;
-  const botY = getRiverBottomY(W - 40) - 34;
+  const pos = findSafePickupSpawnPos(force);
+  if (!pos) return false;
   state.pickups.push({
     type: 'heal',
-    x: W + 52,
-    y: topY + Math.random() * Math.max(40, botY - topY),
+    x: pos.x,
+    y: pos.y,
     r: PICKUP_CFG.r,
     drawW: PICKUP_CFG.drawW,
     bob: Math.random() * 6
@@ -1972,12 +2250,12 @@ function spawnSpecialPickup(force = false) {
     const specialCount = state.pickups.filter((p) => p.type === 'special').length;
     if (specialCount >= SPECIAL.pickupMaxOnScreen) return false;
   }
-  const topY = getRiverTopY(W - 40) + 38;
-  const botY = getRiverBottomY(W - 40) - 34;
+  const pos = findSafePickupSpawnPos(force);
+  if (!pos) return false;
   state.pickups.push({
     type: 'special',
-    x: W + 52,
-    y: topY + Math.random() * Math.max(40, botY - topY),
+    x: pos.x,
+    y: pos.y,
     r: PICKUP_CFG.r,
     drawW: PICKUP_CFG.drawW,
     bob: Math.random() * 6
@@ -2280,7 +2558,7 @@ function updateTeaser(dt) {
       t.diveSurfaceY = t.y;
       t.spriteKey = 'bossDive';
       SFX.splash(true);
-      spawnSplash(t.x - 18, t.y + 14, 24, 175, '#bae6fd', 5.2);
+      spawnSplash(t.x - 14, t.y + 18, 16, 165, '#bae6fd', 4.0, 34);
       spawnRipple(t.x, t.y + 14, 14, 88, 'rgba(224,247,255,0.78)', 3);
     }
   } else if (t.phase === 'dive') {
@@ -2439,15 +2717,79 @@ function updateApproach(dt) {
 // =========================================================================
 // UPDATES
 // =========================================================================
+function spawnCattail(x, isSeamMask = false) {
+  const slot = state.river.cattails.find((c) => !c.active);
+  if (!slot) return false;
+  slot.active = true;
+  slot.x = x;
+  slot.y = H + 18;
+  slot.scale = isSeamMask ? 0.96 : 0.76 + Math.random() * 0.26;
+  slot.flipX = isSeamMask ? false : Math.random() < 0.5;
+  slot.speedMult = isSeamMask ? 1.08 : 1.2 + Math.random() * 0.1;
+  slot.swayPhase = Math.random() * Math.PI * 2;
+  slot.isSeamMask = isSeamMask;
+  return true;
+}
+
 function updateWaterFlow(dt) {
   const mult = getCurrentFlowSpeedMult();
+  const river = state.river;
+  const waterDx = WATER_SCROLL_BASE * mult * dt;
+
+  if (state.mode === 'approach') {
+    const p = state.approach.progress;
+    let deltaCove = 0;
+    if (p < 0.9) {
+      river.coveX = W;
+      river.waterScrollX = (river.waterScrollX + waterDx) % WATER_TILE_W;
+      river.bankScrollX = (river.bankScrollX + waterDx * BANK_PARALLAX) % BANK_TILE_W;
+    } else {
+      const prevCoveX = river.coveX;
+      const coveFrac = Math.max(0, Math.min(1, (p - 0.9) / 0.1));
+      const coveEase = 1 - Math.pow(1 - coveFrac, 1.35);
+      river.coveX = W * (1 - coveEase);
+      deltaCove = Math.max(0, prevCoveX - river.coveX);
+      river.waterScrollX = (river.waterScrollX + deltaCove) % WATER_TILE_W;
+      river.bankScrollX = (river.bankScrollX + deltaCove) % BANK_TILE_W;
+      if (!river.seamCattailSpawned) {
+        river.seamCattailSpawned = true;
+        spawnCattail(river.coveX + 24, true);
+      }
+    }
+
+    // Stop spawning regular foreground cattails ~7% before 0.90 so they clear cove bottom-right reeds
+    if (p < 0.83) {
+      river.cattailSpawnCd -= dt;
+      if (river.cattailSpawnCd <= 0) {
+        const hasClose = river.cattails.some((c) => c.active && c.x > W - 260);
+        if (!hasClose && spawnCattail(W + 130, false)) {
+          river.cattailSpawnCd = 2.6 + Math.random() * 1.9;
+        } else {
+          river.cattailSpawnCd = 0.65;
+        }
+      }
+    }
+
+    for (const c of river.cattails) {
+      if (!c.active) continue;
+      if (c.isSeamMask) {
+        c.x -= deltaCove * 1.15;
+      } else {
+        c.x -= waterDx * c.speedMult;
+      }
+      if (c.x < -190) c.active = false;
+    }
+  } else {
+    river.coveX = 0;
+  }
+
   for (const s of flowStreaks) {
     s.x -= s.speed * mult * dt;
     if (s.x + s.len < -20) {
       s.x = W + 20 + Math.random() * 60;
       s.laneT = 0.08 + Math.random() * 0.84;
-      s.len = 46 + Math.random() * 68;
-      s.speed = 85 + Math.random() * 75;
+      s.len = 36 + s.laneT * 52 + Math.random() * 34;
+      s.speed = (78 + Math.random() * 44) * (0.62 + s.laneT * 0.78);
     }
   }
   for (const s of foregroundSheen) {
@@ -2455,9 +2797,27 @@ function updateWaterFlow(dt) {
     if (s.x + s.len < -24) {
       s.x = W + 24 + Math.random() * 70;
       s.laneT = 0.06 + Math.random() * 0.88;
-      s.len = 38 + Math.random() * 76;
-      s.speed = 112 + Math.random() * 90;
+      s.len = 34 + s.laneT * 42 + Math.random() * 38;
+      s.speed = (102 + Math.random() * 54) * (0.68 + s.laneT * 0.68);
     }
+  }
+  for (const d of riverDebris) {
+    d.x -= d.speed * mult * dt;
+    d.rot += d.vrot * dt;
+    if (d.x < -28) {
+      d.x = W + 20 + Math.random() * 65;
+      d.laneT = 0.06 + Math.random() * 0.88;
+      d.speed = (96 + Math.random() * 48) * (0.65 + d.laneT * 0.72);
+      d.size = 2.6 + d.laneT * 2.4 + Math.random() * 1.4;
+      d.rot = Math.random() * Math.PI * 2;
+    }
+  }
+  for (const wp of boatWakePool) {
+    if (!wp.active) continue;
+    wp.life += dt;
+    wp.x -= (wp.boost ? 145 : 98) * mult * dt;
+    wp.r += (wp.boost ? 24 : 15) * dt;
+    if (wp.life >= wp.dur) wp.active = false;
   }
 }
 
@@ -2487,35 +2847,27 @@ function updateBoat(dt) {
   }
 
   const isDashing = b.dashTimer > 0;
+  const isBoosted = isDashing || b.shieldInvulnTimer > 0;
   if (b.dashTimer > 0) b.dashTimer = Math.max(0, b.dashTimer - dt);
   const speedMult = isDashing ? DASH.speedMult : 1;
 
-  if (pointer.draggingBoat) {
-    const tx = pointer.x + pointer.dragOffsetX;
-    const ty = pointer.y + pointer.dragOffsetY;
-    const lerp = Math.min(1, dt * BOAT_CFG.dragLerp * speedMult);
-    b.vx = (tx - b.x) * BOAT_CFG.dragVelScale * speedMult;
-    b.vy = (ty - b.y) * BOAT_CFG.dragVelScale * speedMult;
-    b.x += (tx - b.x) * lerp;
-    b.y += (ty - b.y) * lerp;
-  } else {
-    let mx = 0;
-    let my = 0;
-    if (keys['ArrowLeft'] || keys['KeyA']) mx -= 1;
-    if (keys['ArrowRight'] || keys['KeyD']) mx += 1;
-    if (keys['ArrowUp'] || keys['KeyW']) my -= 1;
-    if (keys['ArrowDown'] || keys['KeyS']) my += 1;
-    if (mx !== 0 && my !== 0) {
-      mx *= 0.707;
-      my *= 0.707;
-    }
-    const moveSpd = BOAT_CFG.speed * speedMult;
-    const accel = BOAT_CFG.accelLerp * (isDashing ? DASH.speedMult : 1);
-    b.vx += (mx * moveSpd - b.vx) * Math.min(1, dt * accel);
-    b.vy += (my * moveSpd - b.vy) * Math.min(1, dt * accel);
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
+  let mx = (keys['ArrowRight'] || keys['KeyD'] ? 1 : 0) - (keys['ArrowLeft'] || keys['KeyA'] ? 1 : 0);
+  let my = (keys['ArrowDown'] || keys['KeyS'] ? 1 : 0) - (keys['ArrowUp'] || keys['KeyW'] ? 1 : 0);
+  if (joystick.active) {
+    mx += joystick.moveX;
+    my += joystick.moveY;
   }
+  const mLen = Math.hypot(mx, my);
+  if (mLen > 1) {
+    mx /= mLen;
+    my /= mLen;
+  }
+  const moveSpd = BOAT_CFG.speed * speedMult;
+  const accel = BOAT_CFG.accelLerp * (isDashing ? DASH.speedMult : 1);
+  b.vx += (mx * moveSpd - b.vx) * Math.min(1, dt * accel);
+  b.vy += (my * moveSpd - b.vy) * Math.min(1, dt * accel);
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
 
   // Clamp boat inside left river channel
   b.x = Math.max(BOAT_CFG.minX, Math.min(BOAT_CFG.maxX, b.x));
@@ -2527,17 +2879,21 @@ function updateBoat(dt) {
   const targetTilt = Math.max(-0.14, Math.min(0.14, b.vy * 0.00045));
   b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * 10);
 
-  // Stern spray & ripples
+  // Stern foam wake puffs & ripples (stronger during shield-wave boost)
+  const wakeEmitRate = isBoosted ? 26 : 12;
+  if (Math.random() < dt * wakeEmitRate) {
+    emitBoatWake(b.x - 62, b.y + 24 + (Math.random() - 0.5) * 14, isBoosted);
+  }
   const wakeRate = isDashing ? 28 : 11;
   if (Math.random() < dt * wakeRate) {
     spawnRipple(b.x - 56, b.y + 18 + (Math.random() - 0.5) * 14, 5, isDashing ? 34 : 24, isDashing ? 'rgba(186,230,253,0.72)' : 'rgba(255,255,255,0.42)', 1.8);
   }
-  if (isDashing && Math.random() < dt * 24) {
-    spawnSplash(b.x - 52, b.y + 20 + (Math.random() - 0.5) * 10, 2, 95, '#e0f7ff', 3.2);
+  if (isDashing && Math.random() < dt * 20) {
+    spawnSplash(b.x - 54, b.y + 20 + (Math.random() - 0.5) * 10, 2, 95, '#e0f7ff', 3.0);
   }
 
   // Aiming
-  if (!state.isTouch && pointer.active && !pointer.draggingBoat && pointer.moved) {
+  if (!state.isTouch && pointer.active && pointer.moved) {
     const m = getMuzzleWorld();
     const raw = Math.atan2(pointer.y - m.y, pointer.x - m.x);
     b.aimAngle = Math.max(-0.95, Math.min(0.95, raw));
@@ -2558,7 +2914,7 @@ function updateBoat(dt) {
   // Hold-to-fire ONLY during active "Картеч"
   if (state.specialActive && state.specialAmmo > 0 && isGameplayMode()) {
     if (pointer.fireBtnDown) fireShotgun(getAutoAimAngle());
-    else if (!state.isTouch && pointer.down && !pointer.draggingBoat) fireShotgun(b.aimAngle);
+    else if (!state.isTouch && pointer.down) fireShotgun(b.aimAngle);
   }
 }
 
@@ -2626,7 +2982,7 @@ function updateBoss(dt) {
         boss.stateT = 0;
         boss.spriteKey = 'bossDive';
         SFX.splash(true);
-        spawnSplash(boss.x - 24, boss.y + 12, 22, 165, '#bae6fd', 5);
+        spawnSplash(boss.x - 16, boss.y + 18, 16, 155, '#bae6fd', 4.0, 34);
         spawnRipple(boss.x - 10, boss.y + 14, 14, 82, 'rgba(224,247,255,0.72)', 3);
         if (!hard) spawnPopup(boss.x, boss.y - 72, 'ПІРНАЄ!', '#7dd3fc', 17);
       } else if (r < 0.54) {
@@ -2644,7 +3000,7 @@ function updateBoss(dt) {
           boss.state = 'lunge_dash';
           boss.hardLungeAlignT = 0.18;
           SFX.roar();
-          spawnSplash(boss.x + 24, boss.y + 18, 22, 185, '#e0f7ff', 5.2);
+          spawnSplash(boss.x + 28, boss.y + 22, 16, 175, '#e0f7ff', 4.0, 34);
         } else {
           boss.state = 'lunge_warn';
           spawnPopup(boss.x, boss.y - 72, 'ТАРАН!', '#fda4af', 18);
@@ -2655,7 +3011,7 @@ function updateBoss(dt) {
         boss.didSummon = false;
         boss.spriteKey = 'bossSmug';
         SFX.roar();
-        spawnSplash(boss.x, boss.y + 16, 18, 150, '#e0f7ff', 4.5);
+        spawnSplash(boss.x, boss.y + 28, 14, 145, '#e0f7ff', 3.4, 38);
         spawnRipple(boss.x, boss.y + 18, 16, 120, 'rgba(251, 191, 36, 0.88)', 4);
         spawnPopup(boss.x, boss.y - 78, 'ДО МЕНЕ, ЗГРАЯ!', '#fde047', 17);
       }
@@ -2741,7 +3097,7 @@ function updateBoss(dt) {
       boss.stateT = 0;
       boss.hardLungeAlignT = 0;
       SFX.roar();
-      spawnSplash(boss.x + 24, boss.y + 18, 22, 185, '#e0f7ff', 5.2);
+      spawnSplash(boss.x + 28, boss.y + 22, 16, 175, '#e0f7ff', 4.0, 34);
     }
   } else if (boss.state === 'lunge_dash') {
     const fIdx = Math.floor(boss.animTime * 9.0) % 2;
@@ -2756,8 +3112,8 @@ function updateBoss(dt) {
     }
     const spd = BOSS_CFG.lungeSpeedBase + boss.phase * BOSS_CFG.lungeSpeedPhaseStep;
     boss.x -= spd * dt;
-    if (Math.random() < 0.85) {
-      spawnSplash(boss.x + 74, boss.y + 14 + (Math.random() - 0.5) * 16, 3, 130, '#e0f7ff', 3.8);
+    if (Math.random() < 0.72) {
+      spawnSplash(boss.x + 78, boss.y + 16 + (Math.random() - 0.5) * 16, 2, 125, '#e0f7ff', 3.2, 12);
       spawnRipple(boss.x + 62, boss.y + 12, 8, 42, 'rgba(224,247,255,0.62)', 2.2);
     }
     if (boss.x < -190) {
@@ -2792,8 +3148,8 @@ function updateBoss(dt) {
       if (Math.random() < dt * 20) {
         spawnRipple(boss.x - 16, boss.diveSurfaceY + 8, 10, 52, 'rgba(224,247,255,0.68)', 2.4);
       }
-      if (Math.random() < dt * 14) {
-        spawnSplash(boss.x - 20 + (Math.random() - 0.5) * 32, boss.diveSurfaceY + 6, 1, 95, '#e0f7ff', 3.6);
+      if (Math.random() < dt * 12) {
+        spawnSplash(boss.x + (Math.random() - 0.5) * 68, boss.diveSurfaceY + 14, 1, 90, '#e0f7ff', 2.8, 14);
       }
       if (boss.stateT >= plungeDur) {
         boss.diveSub = 'track';
@@ -2861,7 +3217,7 @@ function updateBoss(dt) {
         state.shake = 15;
         SFX.roar();
         SFX.splash(true);
-        spawnSplash(boss.warnX, boss.warnY + 14, 38, 240, '#e0f7ff', 6.2);
+        spawnSplash(boss.warnX, boss.warnY + 18, 22, 225, '#e0f7ff', 4.2, 42);
         spawnRipple(boss.warnX, boss.warnY + 16, 18, 128, 'rgba(255,255,255,0.92)', 5);
         if (Math.hypot(b.x - boss.warnX, b.y - boss.warnY) < BOSS_CFG.breachHitRadius) {
           damageBoat(1, 'СТРИБОК З-ПІД ВОДИ!');
@@ -2906,8 +3262,8 @@ function updateBoss(dt) {
       boss.tilt = 0.18 - k * 0.32;
     }
 
-    if (Math.random() < dt * 18) {
-      spawnSplash(boss.x + (Math.random() - 0.5) * 44, boss.y - boss.jumpH + 22, 1, 80, '#e0f7ff', 3.4);
+    if (Math.random() < dt * 14) {
+      spawnSplash(boss.x + (Math.random() - 0.5) * 60, boss.y - boss.jumpH + 26, 1, 78, '#e0f7ff', 2.8, 12);
     }
 
     if (p >= 1) {
@@ -2920,7 +3276,7 @@ function updateBoss(dt) {
       boss.spriteKey = 'bossSmug';
       state.shake = Math.max(state.shake, 9);
       SFX.splash(true);
-      spawnSplash(boss.x, boss.warnY + 12, 30, 210, '#e0f7ff', 5.6);
+      spawnSplash(boss.x, boss.warnY + 18, 20, 195, '#e0f7ff', 4.0, 38);
       spawnRipple(boss.x, boss.warnY + 14, 20, 118, 'rgba(224,247,255,0.88)', 4.2);
       spawnPopup(boss.x, boss.y - 78, 'ВІДКРИТА! СТРІЛЯЙ!', '#86efac', 16);
     }
@@ -3018,7 +3374,7 @@ function updateEnemies(dt) {
     }
 
     if (e.type !== 'torpedo' || e.warnT <= 0) {
-      e.y = Math.max(getRiverTopY(e.x) + 14, Math.min(getRiverBottomY(e.x) - 18, e.y));
+      e.y = Math.max(getEnemyMinY(e.x, e.type), Math.min(getEnemyMaxY(e.x), e.y));
     }
 
     if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + BOAT_CFG.hitRadiusEnemy) {
@@ -3127,10 +3483,11 @@ function updateBullets(dt) {
         spawnSplash(
           bul.x,
           bul.y,
-          applied > 0 ? 5 : 4,
+          applied > 0 ? 4 : 3,
           95,
           applied > 0 ? (bul.buckshot ? '#fde047' : '#fecdd3') : '#7dd3fc',
-          3
+          applied > 0 ? 2.4 : 2.1,
+          10
         );
         if (!state.specialActive && !bul.buckshot) {
           if (addSpecialCharge(SPECIAL.chargePerBossHit)) {
@@ -3155,13 +3512,13 @@ function updateBullets(dt) {
         state.score += Math.round(actual);
         SFX.hit();
         if (info.isDeepDive) {
-          spawnSplash(bul.x, bul.y, 4, 85, 'rgba(125,211,252,0.75)', 2.8);
+          spawnSplash(bul.x, bul.y, 3, 85, 'rgba(125,211,252,0.78)', 2.1, 10);
           if (boss._divePopupCd <= 0) {
             boss._divePopupCd = 0.65;
             spawnPopup(info.x, info.y - 36, 'ПІД ВОДОЮ!', '#7dd3fc', 13);
           }
         } else {
-          spawnSplash(bul.x, bul.y, 4, 95, bul.buckshot ? '#fde047' : '#fecdd3', 3);
+          spawnSplash(bul.x, bul.y, 4, 95, bul.buckshot ? '#fde047' : '#fecdd3', 2.4, 10);
         }
 
         if (!state.specialActive && !bul.buckshot && !info.isDeepDive) {
@@ -3199,8 +3556,8 @@ function updateBullets(dt) {
           boss.active = false;
           state.enemies = [];
           state.enemyBullets = [];
-          spawnSplash(boss.x, info.y, 48, 280, '#e0f7ff', 6.5);
-          spawnSplash(boss.x, info.y, 24, 200, '#fde047', 5);
+          spawnSplash(boss.x, info.y + 12, 32, 260, '#e0f7ff', 4.6, 48);
+          spawnSplash(boss.x, info.y + 6, 18, 195, '#fde047', 3.8, 36);
           state.bullets.splice(i, 1);
           endBattle(true);
           return true;
@@ -3216,7 +3573,7 @@ function updateBullets(dt) {
     if (!state.enemies.includes(e)) continue;
     const len = Math.hypot(kb.vx, kb.vy) || 1;
     e.x = Math.max(40, Math.min(W - 20, e.x + (kb.vx / len) * kb.dist));
-    e.y = Math.max(getRiverTopY(e.x) + 12, Math.min(getRiverBottomY(e.x) - 18, e.y + (kb.vy / len) * kb.dist));
+    e.y = Math.max(getEnemyMinY(e.x, e.type), Math.min(getEnemyMaxY(e.x), e.y + (kb.vy / len) * kb.dist));
   }
 
   if (
@@ -3388,6 +3745,8 @@ function drawWaterClippedSprite(
     surfaceY = null,
     undulate = null,
     hitFlash = false,
+    hitFlashMode = 'fill',
+    softEdge = false,
     outlineKey = null,
     outlinePad = 0,
     tintAlpha = null,
@@ -3396,7 +3755,8 @@ function drawWaterClippedSprite(
     rippleStep = 3,
     collar = true,
     collarWake = 1,
-    collarHalfW = null
+    collarHalfW = null,
+    collarOffsetX = 0
   } = {}
 ) {
   if (!isImgReady(key)) return null;
@@ -3461,10 +3821,16 @@ function drawWaterClippedSprite(
   }
   sctx.restore();
 
-  if (hitFlash) {
+  if (hitFlash && hitFlashMode !== 'rim') {
     sctx.save();
     sctx.globalCompositeOperation = 'source-atop';
     sctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    sctx.fillRect(0, 0, bw, bh);
+    sctx.restore();
+  } else if (hitFlash && hitFlashMode === 'rim') {
+    sctx.save();
+    sctx.globalCompositeOperation = 'source-atop';
+    sctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
     sctx.fillRect(0, 0, bw, bh);
     sctx.restore();
   }
@@ -3488,6 +3854,17 @@ function drawWaterClippedSprite(
   const leftX = drawCenterX - bw / 2;
   const topY = drawCenterY - bh / 2;
   const localWaterY = Math.max(0, Math.min(bh, worldWaterY - topY));
+
+  const getClipWaveY = (px) => {
+    if (softEdge) {
+      return (
+        worldWaterY +
+        Math.sin(state.time * 5.2 + px * 0.075) * 3.0 +
+        Math.sin(state.time * 3.7 - px * 0.14) * 1.4
+      );
+    }
+    return worldWaterY + Math.sin(state.time * 4.8 + px * 0.09) * 1.9;
+  };
 
   // 3. Lower submerged half: river teal-green tint + narrow horizontal ripple strips
   if (localWaterY < bh - 1) {
@@ -3524,15 +3901,18 @@ function drawWaterClippedSprite(
     ctx.beginPath();
     ctx.moveTo(leftX - 8, topY - 8);
     ctx.lineTo(leftX + bw + 8, topY - 8);
-    ctx.lineTo(leftX + bw + 8, worldWaterY + 1);
-    const segs = 6;
+    ctx.lineTo(leftX + bw + 8, worldWaterY + (softEdge ? 4 : 1));
+    const segs = softEdge ? 18 : 6;
     for (let i = segs; i >= 0; i--) {
       const px = leftX + (bw * i) / segs;
-      const py = worldWaterY + Math.sin(state.time * 4.8 + px * 0.09) * 1.9;
-      ctx.lineTo(px, py);
+      ctx.lineTo(px, getClipWaveY(px));
     }
     ctx.closePath();
     ctx.clip();
+    if (hitFlash && hitFlashMode === 'rim') {
+      ctx.shadowColor = 'rgba(224, 247, 255, 0.95)';
+      ctx.shadowBlur = 10;
+    }
     ctx.drawImage(scratchMain, 0, 0, bw, bh, leftX, topY, bw, bh);
     ctx.restore();
   }
@@ -3540,39 +3920,68 @@ function drawWaterClippedSprite(
   // 5. Living white-turquoise waterline collar, elliptical rings, and right -> left foam wake
   if (collar && localWaterY > 2 && localWaterY < bh - 2) {
     const hw = collarHalfW !== null ? collarHalfW : Math.min(w * 0.44, 96);
+    const collarX = drawCenterX + collarOffsetX;
     const ringPulse = (state.time * 1.15 + (cx % 17) * 0.13) % 1;
     ctx.save();
+
+    if (softEdge) {
+      // Soft teal mist feather along the wavy chin waterline so straight horizontal cuts vanish
+      const mistG = ctx.createLinearGradient(0, worldWaterY - 6, 0, worldWaterY + 14);
+      mistG.addColorStop(0, 'rgba(19, 108, 120, 0)');
+      mistG.addColorStop(0.5, 'rgba(26, 128, 138, 0.42)');
+      mistG.addColorStop(1, 'rgba(16, 98, 110, 0)');
+      ctx.fillStyle = mistG;
+      ctx.beginPath();
+      const mSegs = 14;
+      for (let i = 0; i <= mSegs; i++) {
+        const fx = collarX - hw * 1.06 + hw * 2.12 * (i / mSegs);
+        const fy = getClipWaveY(fx) - 4;
+        if (i === 0) ctx.moveTo(fx, fy);
+        else ctx.lineTo(fx, fy);
+      }
+      for (let i = mSegs; i >= 0; i--) {
+        const fx = collarX - hw * 1.06 + hw * 2.12 * (i / mSegs);
+        ctx.lineTo(fx, getClipWaveY(fx) + 12);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
     // Subtle expanding surface ring around intersection
     ctx.globalAlpha = (1 - ringPulse) * 0.42 * alpha * Math.min(1.4, collarWake);
     ctx.strokeStyle = 'rgba(186, 246, 255, 0.9)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(drawCenterX, worldWaterY + 1, hw * (0.86 + ringPulse * 0.36), Math.max(5, hw * 0.16 * (0.9 + ringPulse * 0.4)), 0, 0, Math.PI * 2);
+    ctx.ellipse(collarX, worldWaterY + 1, hw * (0.86 + ringPulse * 0.36), Math.max(5, hw * 0.16 * (0.9 + ringPulse * 0.4)), 0, 0, Math.PI * 2);
     ctx.stroke();
 
     // Wavy foam crest directly on worldWaterY
     ctx.globalAlpha = Math.min(0.9, 0.68 * alpha * Math.min(1.3, collarWake));
     ctx.strokeStyle = 'rgba(165, 243, 252, 0.85)';
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = softEdge ? 4.4 : 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    const crestSegs = 8;
+    const crestSegs = softEdge ? 16 : 8;
     for (let i = 0; i <= crestSegs; i++) {
       const f = i / crestSegs;
-      const fx = drawCenterX - hw + hw * 2 * f;
-      const fy = worldWaterY + Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04) * 2.1;
+      const fx = collarX - hw + hw * 2 * f;
+      const fy = softEdge
+        ? getClipWaveY(fx)
+        : worldWaterY + Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04) * 2.1;
       if (i === 0) ctx.moveTo(fx, fy);
       else ctx.lineTo(fx, fy);
     }
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(240, 253, 255, 0.9)';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = softEdge ? 2.1 : 1.5;
     ctx.beginPath();
     for (let i = 0; i <= crestSegs; i++) {
       const f = i / crestSegs;
-      const fx = drawCenterX - hw * 0.92 + hw * 1.84 * f;
-      const fy = worldWaterY - 0.8 + Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04 + 0.5) * 1.7;
+      const fx = collarX - hw * 0.92 + hw * 1.84 * f;
+      const fy = softEdge
+        ? getClipWaveY(fx) - 0.8 + Math.sin(state.time * 7 + f * 11) * 1.1
+        : worldWaterY - 0.8 + Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04 + 0.5) * 1.7;
       if (i === 0) ctx.moveTo(fx, fy);
       else ctx.lineTo(fx, fy);
     }
@@ -3584,7 +3993,7 @@ function drawWaterClippedSprite(
       ctx.lineWidth = 1.8;
       for (let k = 0; k < streakCount; k++) {
         const shift = ((state.time * 52 + k * 21) % 34) * Math.min(1.4, collarWake);
-        const sx = drawCenterX + hw * (0.45 + k * 0.16) + shift * 0.6;
+        const sx = collarX + hw * (0.45 + k * 0.16) + shift * 0.6;
         const sy = worldWaterY + (k - 0.5) * 4.5 + Math.sin(state.time * 5 + k) * 1.2;
         const len = 14 + k * 7 * Math.min(1.4, collarWake);
         ctx.strokeStyle = `rgba(224, 247, 255, ${(0.36 - k * 0.08) * Math.min(1.2, collarWake)})`;
@@ -3600,10 +4009,208 @@ function drawWaterClippedSprite(
   return { worldWaterY, w, h, drawCenterX, drawCenterY };
 }
 
+function drawCoveWaterfallsAndShoreFoam(coveX) {
+  if (coveX >= W + 40) return;
+  const t = state.time;
+  ctx.save();
+  ctx.lineCap = 'round';
+
+  // Left waterfall (x=334..398, y=118..172)
+  const lwX = coveX + 334;
+  if (lwX < W + 40 && lwX + 90 > -40) {
+    for (let i = 0; i < 6; i++) {
+      const fx = lwX + 8 + i * 9.5;
+      const shift = (t * 95 + i * 19) % 48;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(240,253,255,0.62)' : 'rgba(165,243,252,0.48)';
+      ctx.lineWidth = i % 2 === 0 ? 3.2 : 2.1;
+      ctx.beginPath();
+      ctx.moveTo(fx, 118 + shift * 0.25);
+      ctx.quadraticCurveTo(fx + 6, 144, fx + 12, Math.min(173, 134 + shift * 0.88));
+      ctx.stroke();
+    }
+    const pulse = 0.78 + Math.sin(t * 7.2) * 0.2;
+    ctx.fillStyle = `rgba(224,247,255,${(0.42 * pulse).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(coveX + 374, 173, 30 + Math.sin(t * 5.8) * 4, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Light mist
+    ctx.fillStyle = `rgba(240,253,255,${(0.16 + Math.sin(t * 2.9) * 0.05).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(coveX + 372, 152, 34, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Right waterfall upper tier (x=728..788, y=74..106)
+  const ruX = coveX + 728;
+  if (ruX < W + 40 && ruX + 90 > -40) {
+    for (let i = 0; i < 5; i++) {
+      const fx = ruX + 8 + i * 11;
+      const shift = (t * 88 + i * 13) % 30;
+      ctx.strokeStyle = 'rgba(240,253,255,0.55)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(fx, 74 + shift * 0.2);
+      ctx.lineTo(fx + 5, Math.min(106, 86 + shift * 0.7));
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(224,247,255,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(coveX + 754, 108, 28 + Math.sin(t * 6.4) * 3, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Right waterfall main tier (x=816..916, y=92..134)
+  const rmX = coveX + 816;
+  if (rmX < W + 40 && rmX + 120 > -40) {
+    for (let i = 0; i < 8; i++) {
+      const fx = rmX + 6 + i * 12;
+      const shift = (t * 108 + i * 17) % 38;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(240,253,255,0.66)' : 'rgba(186,230,253,0.48)';
+      ctx.lineWidth = i % 2 === 0 ? 3.5 : 2.2;
+      ctx.beginPath();
+      ctx.moveTo(fx, 92 + shift * 0.22);
+      ctx.quadraticCurveTo(fx - 2, 114, fx + 4, Math.min(134, 108 + shift * 0.78));
+      ctx.stroke();
+    }
+    const pulse2 = 0.8 + Math.sin(t * 6.8 + 1.2) * 0.2;
+    ctx.fillStyle = `rgba(224,247,255,${(0.46 * pulse2).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(coveX + 858, 134, 48 + Math.sin(t * 5.2) * 5, 9.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Light mist
+    ctx.fillStyle = `rgba(240,253,255,${(0.18 + Math.sin(t * 2.5 + 0.8) * 0.06).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(coveX + 856, 118, 52, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Gentle shoreline foam at willow roots, left mossy rock, and bank stones
+  const foamSpots = [
+    { x: coveX + 56, y: 298, rx: 46, ry: 7, phase: 0.4 },
+    { x: coveX + 188, y: 232, rx: 52, ry: 7.5, phase: 1.7 },
+    { x: coveX + 474, y: 166, rx: 28, ry: 5, phase: 2.8 },
+    { x: coveX + 696, y: 102, rx: 24, ry: 4.5, phase: 4.1 }
+  ];
+  ctx.lineWidth = 2;
+  for (const fs of foamSpots) {
+    if (fs.x + fs.rx < -20 || fs.x - fs.rx > W + 20) continue;
+    const wave = 0.5 + 0.5 * Math.sin(t * 3.1 + fs.phase);
+    ctx.strokeStyle = `rgba(224,247,255,${(0.24 + wave * 0.24).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(fs.x, fs.y, fs.rx * (0.94 + wave * 0.08), fs.ry, -0.06, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawRiverDebris() {
+  ctx.save();
+  for (const d of riverDebris) {
+    const clampedX = Math.max(0, Math.min(W, d.x));
+    const topY = getVisualRiverTopY(clampedX);
+    const botY = getVisualRiverBottomY(clampedX);
+    const y = topY + (botY - topY) * d.laneT + Math.sin(state.time * 2.5 + d.phase) * 2.2;
+    ctx.save();
+    ctx.translate(d.x, y);
+    ctx.rotate(d.rot);
+    if (d.kind === 'leaf') {
+      ctx.fillStyle = 'rgba(132, 169, 76, 0.62)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, d.size * 1.45, d.size * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (d.kind === 'twig') {
+      ctx.strokeStyle = 'rgba(92, 64, 38, 0.56)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-d.size * 2.0, 0);
+      ctx.lineTo(d.size * 2.0, d.size * 0.25);
+      ctx.stroke();
+    } else if (d.kind === 'foam') {
+      ctx.fillStyle = 'rgba(224, 247, 255, 0.34)';
+      ctx.beginPath();
+      ctx.arc(0, 0, d.size * 0.75, 0, Math.PI * 2);
+      ctx.arc(d.size * 0.75, -0.6, d.size * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (d.kind === 'bubble') {
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.45)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(0, 0, d.size * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // duckweed
+      ctx.fillStyle = 'rgba(110, 158, 80, 0.5)';
+      ctx.beginPath();
+      ctx.arc(-1.5, 0, d.size * 0.44, 0, Math.PI * 2);
+      ctx.arc(2.1, 1.2, d.size * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawBackground() {
-  if (isImgReady('bgRiver')) {
-    ctx.drawImage(assets.bgRiver, 0, 0, W, H);
-  } else {
+  const river = state.river;
+  const coveX = river ? river.coveX : 0;
+
+  if (coveX > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, Math.min(W, coveX + COVE_SEAM_W), H);
+    ctx.clip();
+
+    if (isImgReady('bgWaterScroll')) {
+      const wx = -(river.waterScrollX % WATER_TILE_W);
+      ctx.drawImage(assets.bgWaterScroll, wx, WATER_TOP_Y, WATER_TILE_W, WATER_DRAW_H);
+      ctx.drawImage(assets.bgWaterScroll, wx + WATER_TILE_W - 1, WATER_TOP_Y, WATER_TILE_W + 2, WATER_DRAW_H);
+    } else {
+      const g = ctx.createLinearGradient(0, WATER_TOP_Y, 0, H);
+      g.addColorStop(0, '#126474');
+      g.addColorStop(1, '#083a49');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, WATER_TOP_Y, W, WATER_DRAW_H);
+    }
+
+    const bankSrc = riverCache.bankFeathered || (isImgReady('bgBankScroll') ? assets.bgBankScroll : null);
+    if (bankSrc) {
+      const bx = -(river.bankScrollX % BANK_TILE_W);
+      ctx.drawImage(bankSrc, bx, 0, BANK_TILE_W, BANK_DRAW_H);
+      ctx.drawImage(bankSrc, bx + BANK_TILE_W - 1, 0, BANK_TILE_W + 2, BANK_DRAW_H);
+    } else {
+      ctx.fillStyle = '#3f5f3b';
+      ctx.fillRect(0, 0, W, RIVER_SCROLL_SHORE_Y);
+    }
+    ctx.restore();
+  }
+
+  if (coveX < W && isImgReady('bgRiver')) {
+    if (coveX <= 0.5) {
+      ctx.drawImage(assets.bgRiver, 0, 0, W, H);
+    } else {
+      const img = assets.bgRiver;
+      const solidCut = COVE_SEAM_W - 2;
+      const srcCut = Math.floor(img.naturalWidth * (solidCut / W));
+      const dstX = coveX + solidCut;
+      if (dstX < W) {
+        ctx.drawImage(
+          img,
+          srcCut,
+          0,
+          img.naturalWidth - srcCut,
+          img.naturalHeight,
+          dstX,
+          0,
+          W - solidCut,
+          H
+        );
+      }
+      if (riverCache.coveLeftEdge) {
+        ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
+      }
+    }
+  } else if (coveX <= 0.5) {
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, '#126474');
     g.addColorStop(1, '#083a49');
@@ -3611,22 +4218,36 @@ function drawBackground() {
     ctx.fillRect(0, 0, W, H);
   }
 
-  // Background turquoise-white current streaks flowing right -> left
+  drawCoveWaterfallsAndShoreFoam(coveX);
+
+  // Multi-layer depth-scaled turquoise-white current streaks flowing right -> left
   ctx.save();
+  ctx.lineCap = 'round';
   for (const s of flowStreaks) {
-    const topY = getRiverTopY(s.x);
-    const botY = getRiverBottomY(s.x);
+    const clampedX = Math.max(0, Math.min(W, s.x));
+    const topY = getVisualRiverTopY(clampedX);
+    const botY = getVisualRiverBottomY(clampedX);
     const y = topY + (botY - topY) * s.laneT;
-    const wave = Math.sin(state.time * 2.2 + s.phase) * 3.5;
-    ctx.strokeStyle = s.phase > 3 ? 'rgba(224, 247, 255, 0.24)' : 'rgba(103, 232, 249, 0.18)';
-    ctx.lineWidth = s.phase > 4 ? 2.6 : 1.8;
-    ctx.lineCap = 'round';
+    const wave = Math.sin(state.time * 2.4 + s.phase) * (2.2 + s.laneT * 2.4);
+    const widthScale = 0.72 + s.laneT * 0.85;
+    if (s.tier === 0) {
+      ctx.strokeStyle = `rgba(224, 247, 255, ${(0.16 + s.laneT * 0.14).toFixed(2)})`;
+      ctx.lineWidth = 1.6 * widthScale;
+    } else if (s.tier === 1) {
+      ctx.strokeStyle = `rgba(103, 232, 249, ${(0.12 + s.laneT * 0.12).toFixed(2)})`;
+      ctx.lineWidth = 2.4 * widthScale;
+    } else {
+      ctx.strokeStyle = `rgba(240, 253, 255, ${(0.10 + s.laneT * 0.14).toFixed(2)})`;
+      ctx.lineWidth = 1.9 * widthScale;
+    }
     ctx.beginPath();
     ctx.moveTo(s.x, y);
     ctx.quadraticCurveTo(s.x + s.len * 0.5, y + wave, s.x + s.len, y);
     ctx.stroke();
   }
   ctx.restore();
+
+  drawRiverDebris();
 }
 
 // Translucent teal veil drawn OVER deeply submerged shadows so the boss reads as underwater
@@ -3634,8 +4255,9 @@ function drawSubsurfaceSheen() {
   ctx.save();
   for (let i = 0; i < 6; i++) {
     const x = ((W + 120 - ((state.time * (55 + i * 11) + i * 170) % (W + 240))) - 60);
-    const topY = getRiverTopY(Math.max(0, Math.min(W, x)));
-    const botY = getRiverBottomY(Math.max(0, Math.min(W, x)));
+    const clampedX = Math.max(0, Math.min(W, x));
+    const topY = getVisualRiverTopY(clampedX);
+    const botY = getVisualRiverBottomY(clampedX);
     const y = topY + (botY - topY) * (0.14 + (i * 0.15) % 0.72);
     ctx.fillStyle = 'rgba(16, 108, 122, 0.16)';
     ctx.beginPath();
@@ -3651,8 +4273,8 @@ function drawForegroundWaterSheen() {
   ctx.lineCap = 'round';
   for (const s of foregroundSheen) {
     const clampedX = Math.max(0, Math.min(W, s.x));
-    const topY = getRiverTopY(clampedX);
-    const botY = getRiverBottomY(clampedX);
+    const topY = getVisualRiverTopY(clampedX);
+    const botY = getVisualRiverBottomY(clampedX);
     const y = topY + (botY - topY) * s.laneT;
     const wave = Math.sin(state.time * 3.1 + s.phase) * 2.8;
     if (s.kind === 0) {
@@ -3676,21 +4298,52 @@ function drawForegroundWaterSheen() {
   ctx.restore();
 }
 
+function drawForegroundCattails() {
+  if (!isImgReady('fgCattails') || !state.river) return;
+  const img = assets.fgCattails;
+  const aspect = img.naturalWidth / img.naturalHeight;
+  ctx.save();
+  ctx.globalAlpha = 0.94;
+  for (const c of state.river.cattails) {
+    if (!c.active) continue;
+    const h = 155 * c.scale;
+    const w = h * aspect;
+    const sway = Math.sin(state.time * 2.3 + c.swayPhase) * 0.032;
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(sway);
+    if (c.flipX) ctx.scale(-1, 1);
+    ctx.drawImage(img, -w / 2, -h, w, h);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawTelegraphs() {
   const boss = state.boss;
   if (boss.active && !isHardMode()) {
     if (boss.state === 'lunge_warn') {
+      const bobY = Math.sin(state.time * 3.1) * 4;
+      const lungeY = boss.y + bobY + 4;
+      const snoutX = Math.max(80, boss.x - 118 * boss.scale);
       ctx.save();
-      ctx.fillStyle = `rgba(244, 63, 94, ${0.18 + Math.sin(state.time * 24) * 0.1})`;
-      ctx.fillRect(0, boss.y - 36, boss.x, 72);
-      ctx.strokeStyle = 'rgba(251, 113, 133, 0.9)';
+      ctx.fillStyle = `rgba(244, 63, 94, ${0.16 + Math.sin(state.time * 24) * 0.09})`;
+      ctx.fillRect(0, lungeY - 34, snoutX, 68);
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.88)';
       ctx.setLineDash([16, 10]);
-      ctx.lineWidth = 3;
-      ctx.strokeRect(0, boss.y - 36, boss.x, 72);
+      ctx.lineWidth = 2.6;
+      ctx.strokeRect(0, lungeY - 34, snoutX, 68);
+      ctx.beginPath();
+      ctx.moveTo(snoutX, lungeY);
+      ctx.lineTo(0, lungeY);
+      ctx.strokeStyle = 'rgba(254, 205, 211, 0.92)';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
       ctx.fillStyle = '#fecdd3';
       ctx.font = '900 20px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('! ТАРАН !', Math.max(220, boss.x * 0.5), boss.y + 6);
+      ctx.fillText('! ТАРАН !', Math.max(180, snoutX * 0.5), lungeY + 6);
       ctx.restore();
     } else if (boss.state === 'dive_approach' && (boss.diveSub === 'track' || boss.diveSub === 'lock')) {
       const locked = boss.diveSub === 'lock';
@@ -3756,31 +4409,50 @@ function drawBoat() {
   const bobY = Math.sin(state.time * 2.8) * 3.5;
   const rx = -b.recoil * 7;
   const isDashing = b.dashTimer > 0;
+  const isBoosted = isDashing || b.shieldInvulnTimer > 0;
 
-  // V-shaped bow wake curving back around hull + stern foam
+  // Reusable stern foam puffs drifting downstream
+  ctx.save();
+  for (const wp of boatWakePool) {
+    if (!wp.active) continue;
+    const k = 1 - wp.life / wp.dur;
+    if (k <= 0.02) continue;
+    ctx.globalAlpha = k * (wp.boost ? 0.56 : 0.34);
+    ctx.fillStyle = wp.boost ? '#e0f7ff' : '#cffafe';
+    ctx.beginPath();
+    ctx.ellipse(wp.x, wp.y, wp.r * 1.45, wp.r * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // V-shaped bow wake curving back around hull + richer stern foam ribbons
   ctx.save();
   const bowX = b.x + rx + 62;
   const waterY = b.y + bobY + 28;
-  ctx.strokeStyle = isDashing ? 'rgba(224, 247, 255, 0.85)' : 'rgba(207, 250, 254, 0.56)';
-  ctx.lineWidth = isDashing ? 3.5 : 2.4;
+  ctx.strokeStyle = isBoosted ? 'rgba(224, 247, 255, 0.9)' : 'rgba(207, 250, 254, 0.68)';
+  ctx.lineWidth = isBoosted ? 4.2 : 3.0;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(bowX, waterY - 2);
-  ctx.quadraticCurveTo(bowX - 38, waterY - 20, b.x - 86 - (isDashing ? 28 : 0), waterY - 30);
+  ctx.quadraticCurveTo(bowX - 38, waterY - 20, b.x - 94 - (isBoosted ? 34 : 0), waterY - 30);
   ctx.moveTo(bowX, waterY + 2);
-  ctx.quadraticCurveTo(bowX - 36, waterY + 22, b.x - 84 - (isDashing ? 28 : 0), waterY + 28);
+  ctx.quadraticCurveTo(bowX - 36, waterY + 22, b.x - 92 - (isBoosted ? 34 : 0), waterY + 28);
   ctx.stroke();
 
-  if (isDashing) {
-    ctx.strokeStyle = 'rgba(224, 247, 255, 0.78)';
-    ctx.lineWidth = 3;
-    for (let i = -1; i <= 1; i++) {
-      const sy = b.y + bobY + 14 + i * 14;
-      ctx.beginPath();
-      ctx.moveTo(b.x - 62, sy);
-      ctx.lineTo(b.x - 98 - ((state.time * 120 + i * 17) % 18), sy);
-      ctx.stroke();
-    }
+  // Continuous churned stern ribbons
+  const ribbonCount = isBoosted ? 4 : 2;
+  ctx.lineWidth = isBoosted ? 3.2 : 2.1;
+  for (let i = 0; i < ribbonCount; i++) {
+    const spread = ribbonCount === 1 ? 0 : (i / (ribbonCount - 1) - 0.5) * (isBoosted ? 30 : 14);
+    const sy = b.y + bobY + 20 + spread;
+    const len = (isBoosted ? 56 : 30) + ((state.time * 130 + i * 19) % 24);
+    ctx.strokeStyle = i % 2 === 0
+      ? (isBoosted ? 'rgba(240, 253, 255, 0.85)' : 'rgba(224, 247, 255, 0.55)')
+      : (isBoosted ? 'rgba(103, 232, 249, 0.78)' : 'rgba(165, 243, 252, 0.42)');
+    ctx.beginPath();
+    ctx.moveTo(b.x - 58, sy);
+    ctx.lineTo(b.x - 58 - len, sy + Math.sin(state.time * 12 + i) * 2.5);
+    ctx.stroke();
   }
   ctx.restore();
 
@@ -3858,6 +4530,7 @@ function drawBossDeepShadow() {
     rippleStep: 3,
     collar: false,
     hitFlash: boss.hurtFlash > 0,
+    hitFlashMode: 'rim',
     undulate: { slices: 12, amp: undulAmp, phase: boss.animTime * 9.5 }
   });
   if (!drew) {
@@ -3891,7 +4564,8 @@ function drawBoss() {
       collar: true,
       collarWake: 1.45,
       collarHalfW: 72,
-      hitFlash: boss.hurtFlash > 0
+      hitFlash: boss.hurtFlash > 0,
+      hitFlashMode: 'rim'
     });
     if (!drew) {
       ctx.save();
@@ -3918,12 +4592,14 @@ function drawBoss() {
       collar: true,
       collarWake: 1.4,
       collarHalfW: 66,
-      hitFlash: boss.hurtFlash > 0
+      hitFlash: boss.hurtFlash > 0,
+      hitFlashMode: 'rim'
     });
     return;
   }
 
   const isSwimPair = key === 'bossSwimA' || key === 'bossSwimB';
+  const isSmug = key === 'bossSmug';
   const undulFreq = boss.state === 'lunge_dash' ? 14 : boss.state === 'wave_volley' ? 11.5 : 7.5;
   const undulAmp = boss.state === 'lunge_dash' ? 10 : boss.state === 'wave_volley' ? 9 : 7.5;
   const wake = boss.state === 'lunge_dash' ? 1.65 : boss.state === 'wave_volley' ? 1.35 : 1.05;
@@ -3939,8 +4615,11 @@ function drawBoss() {
     rippleAmp: boss.state === 'lunge_dash' ? 2.6 : 2.1,
     collar: true,
     collarWake: wake,
-    collarHalfW: isSwimPair ? 96 : 68,
+    collarHalfW: isSwimPair ? 96 : isSmug ? 96 : 68,
+    collarOffsetX: isSmug ? -6 : 0,
+    softEdge: isSmug,
     hitFlash: boss.hurtFlash > 0,
+    hitFlashMode: 'rim',
     undulate: isSwimPair ? { slices: 12, amp: undulAmp, phase: boss.animTime * undulFreq } : null
   });
   if (!drew) {
@@ -3966,6 +4645,7 @@ function drawEnemyEntity(e) {
   const bobY = Math.sin(e.phase) * (e.type === 'torpedo' ? 2.0 : 3.2);
   let key;
   let scale = 1;
+  let perspScale = 1;
   let submerge = 0.5;
   let undul = null;
   let wake = 1.0;
@@ -3973,7 +4653,9 @@ function drawEnemyEntity(e) {
   if (e.type === 'perch') {
     const biteFrame = e.snapTimer > 0 || Math.floor(e.animTime * 4.0) % 2 === 1;
     key = biteFrame ? 'enemyPerch2' : 'enemyPerch';
-    scale = e.snapTimer > 0 ? 1 + Math.sin((e.snapTimer / 0.18) * Math.PI) * 0.08 : 1;
+    const depthT = Math.max(0, Math.min(1, (e.y - 190) / 300));
+    perspScale = 0.90 + depthT * 0.18;
+    scale = perspScale * (e.snapTimer > 0 ? 1 + Math.sin((e.snapTimer / 0.18) * Math.PI) * 0.02 : 1);
     submerge = 0.5;
     undul = { slices: 8, amp: 3.5, phase: e.animTime * 8.5 };
     wake = 0.85;
@@ -4002,13 +4684,13 @@ function drawEnemyEntity(e) {
     tilt: e.tilt || 0,
     flipX: ENEMY_CFG[e.type].flipX,
     submerge,
-    refH: ENEMY_REF_H[e.type],
+    refH: e.type === 'perch' ? ENEMY_REF_H.perch * perspScale : ENEMY_REF_H[e.type],
     tintAlpha: 0.62,
     submergedAlpha: 0.76,
     rippleAmp: e.type === 'torpedo' ? 2.6 : 2.0,
     collar: true,
     collarWake: wake,
-    collarHalfW: e.drawW * 0.4,
+    collarHalfW: e.drawW * (e.type === 'perch' ? perspScale : 1) * 0.4,
     hitFlash: e.hurt > 0,
     undulate: undul
   });
@@ -4066,12 +4748,14 @@ function drawTeaserBoss() {
       collar: true,
       collarWake: 1.4,
       collarHalfW: 66,
-      hitFlash: t.hurtFlash > 0
+      hitFlash: t.hurtFlash > 0,
+      hitFlashMode: 'rim'
     });
     return;
   }
 
   const isSwimPair = key === 'bossSwimA' || key === 'bossSwimB';
+  const isSmug = key === 'bossSmug';
   const isWindupOrStrike = t.phase === 'windup' || t.phase === 'strike';
   const undulAmp = isWindupOrStrike ? 11.5 : 8;
   const undulFreq = isWindupOrStrike ? 13.5 : 8;
@@ -4089,8 +4773,11 @@ function drawTeaserBoss() {
     rippleAmp: isWindupOrStrike ? 2.6 : 2.1,
     collar: true,
     collarWake: isWindupOrStrike ? 1.55 : 1.15,
-    collarHalfW: isSwimPair ? 96 : 70,
+    collarHalfW: isSwimPair ? 96 : isSmug ? 96 : 70,
+    collarOffsetX: isSmug ? -6 : 0,
+    softEdge: isSmug,
     hitFlash: t.hurtFlash > 0,
+    hitFlashMode: 'rim',
     undulate: isSwimPair ? { slices: 12, amp: undulAmp, phase: t.animTime * undulFreq, tailBoost } : null
   });
   if (!drew) {
@@ -4528,11 +5215,12 @@ function render() {
     }
   }
 
-  // Depth-sorted 3/4 render queue
+  // Depth-sorted 3/4 render queue (true waterline Y + stable type tie-breaker)
   const drawList = [];
   for (const o of state.obstacles) {
     drawList.push({
-      y: o.y,
+      y: o.y + (o.type === 'log' ? 6 : 10),
+      order: 0,
       fn: () => {
         const isLog = o.type === 'log';
         const key = isLog ? 'obstacleLog' : 'obstacleRock';
@@ -4550,7 +5238,8 @@ function render() {
   }
   for (const p of state.pickups) {
     drawList.push({
-      y: p.y,
+      y: p.y + 10,
+      order: 1,
       fn: () => {
         const isHeal = p.type === 'heal';
         const key = isHeal ? 'pickupHeal' : 'pickupSpecial';
@@ -4578,55 +5267,110 @@ function render() {
   for (const e of state.enemies) {
     if (e.type === 'torpedo' && e.warnT > 0) continue;
     drawList.push({
-      y: e.y,
+      y: e.y + 6,
+      order: 2,
       fn: () => drawEnemyEntity(e)
     });
   }
-  drawList.push({ y: state.boat.y, fn: drawBoat });
+  drawList.push({ y: state.boat.y + 24, order: 3, fn: drawBoat });
   if (state.mode === 'approach' && state.approach.teaser.active) {
+    const t = state.approach.teaser;
     drawList.push({
-      y: state.approach.teaser.phase === 'dive' ? state.approach.teaser.diveSurfaceY : state.approach.teaser.y,
+      y: (t.phase === 'dive' ? t.diveSurfaceY : t.y) + 12,
+      order: 4,
       fn: drawTeaserBoss
     });
   }
   if (boss.active && !bossDeep) {
     drawList.push({
-      y: boss.state === 'breach_jump' ? boss.warnY + 300 : boss.y,
+      y:
+        boss.state === 'breach_jump'
+          ? H + 200
+          : boss.state === 'dive_approach' && boss.diveSub === 'plunge'
+          ? boss.diveSurfaceY + 12
+          : boss.y + 10,
+      order: 4,
       fn: drawBoss
     });
   }
-  drawList.sort((a, b) => a.y - b.y);
+  drawList.sort((a, b) => a.y - b.y || a.order - b.order);
   for (const item of drawList) item.fn();
 
-  // Procedural tail waves & foreground water sheen wrapping gently around entities
+  // Procedural tail waves, foreground water sheen, and foreground cattails
   drawTailWaves();
   drawForegroundWaterSheen();
+  drawForegroundCattails();
 
-  // Enemy projectiles (procedural turquoise water balls & wave crests)
+  // Enemy projectiles (dark contrast halo/rim + short motion tail for readability)
   for (const eb of state.enemyBullets) {
+    const angle = Math.atan2(eb.vy, eb.vx);
     ctx.save();
     ctx.translate(eb.x, eb.y);
+    ctx.rotate(angle);
+
+    // Tapered motion trail + two micro-droplets behind projectile
+    const tailLen = eb.type === 'wave' ? 24 : 22;
+    const tailHalf = eb.type === 'wave' ? 6.5 : Math.max(4, eb.r * 0.62);
+    const tailGrad = ctx.createLinearGradient(-tailLen, 0, -2, 0);
+    tailGrad.addColorStop(0, 'rgba(8, 47, 73, 0)');
+    tailGrad.addColorStop(0.55, 'rgba(8, 47, 73, 0.55)');
+    tailGrad.addColorStop(1, 'rgba(34, 211, 238, 0.68)');
+    ctx.fillStyle = tailGrad;
+    ctx.beginPath();
+    ctx.moveTo(-2, -tailHalf);
+    ctx.lineTo(-tailLen, 0);
+    ctx.lineTo(-2, tailHalf);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(8, 47, 73, 0.68)';
+    ctx.beginPath();
+    ctx.arc(-tailLen * 0.72, -tailHalf * 0.55, 2.2, 0, Math.PI * 2);
+    ctx.arc(-tailLen * 0.92, tailHalf * 0.48, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(165, 243, 252, 0.85)';
+    ctx.beginPath();
+    ctx.arc(-tailLen * 0.72, -tailHalf * 0.55, 1.1, 0, Math.PI * 2);
+    ctx.arc(-tailLen * 0.92, tailHalf * 0.48, 0.85, 0, Math.PI * 2);
+    ctx.fill();
+
     if (eb.type === 'wave') {
-      ctx.rotate(Math.atan2(eb.vy, eb.vx));
-      ctx.fillStyle = 'rgba(224, 247, 255, 0.9)';
-      ctx.strokeStyle = '#0ea5e9';
-      ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(-6, 0, 15, -0.95, 0.95);
       ctx.quadraticCurveTo(0, 0, -6 + Math.cos(-0.95) * 15, Math.sin(-0.95) * 15);
+      ctx.strokeStyle = 'rgba(4, 22, 38, 0.74)';
+      ctx.lineWidth = 5.5;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(224, 247, 255, 0.92)';
+      ctx.strokeStyle = '#0ea5e9';
+      ctx.lineWidth = 2.6;
       ctx.fill();
       ctx.stroke();
     } else {
-      // Spitter procedural turquoise water orb
+      // Spitter turquoise orb with dark contrast halo and crisp border
+      ctx.fillStyle = 'rgba(4, 20, 38, 0.80)';
+      ctx.beginPath();
+      ctx.arc(0, 0, eb.r + 3, 0, Math.PI * 2);
+      ctx.fill();
+
       const grad = ctx.createRadialGradient(-2, -2, 1, 0, 0, eb.r);
       grad.addColorStop(0, '#ecfeff');
       grad.addColorStop(0.55, '#22d3ee');
       grad.addColorStop(1, '#0891b2');
       ctx.fillStyle = grad;
-      ctx.shadowColor = '#22d3ee';
-      ctx.shadowBlur = 8;
       ctx.beginPath();
       ctx.arc(0, 0, eb.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#082f49';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-eb.r * 0.3, -eb.r * 0.3, Math.max(1.5, eb.r * 0.24), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -4673,17 +5417,27 @@ function render() {
   // Particles
   for (const p of state.particles) {
     const k = 1 - p.life / p.dur;
+    const rr = p.r * (0.4 + k * 0.6);
     ctx.save();
-    ctx.globalAlpha = Math.max(0, k);
     ctx.fillStyle = p.color;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r * (0.4 + k * 0.6), 0, Math.PI * 2);
-    ctx.fill();
+    if (p.isDroplet) {
+      ctx.globalAlpha = Math.max(0, k) * 0.82;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(Math.atan2(p.vy, p.vx));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rr * 1.35, rr * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.globalAlpha = Math.max(0, k);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
   // Desktop crosshair
-  if (!state.isTouch && pointer.active && !pointer.draggingBoat && isGameplayMode()) {
+  if (!state.isTouch && pointer.active && isGameplayMode()) {
     ctx.save();
     ctx.translate(pointer.x, pointer.y);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
@@ -4858,6 +5612,7 @@ function setPaused(paused) {
     lastTs = performance.now();
     SFX.resume();
   }
+  updateFireVisibility();
 }
 
 function handleAutoPause() {
@@ -4899,6 +5654,59 @@ function isSimFrozen() {
   return dev.enabled && dev.frozen;
 }
 
+function updateJoystickFromClient(clientX, clientY) {
+  const rect = joystickBase.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  const maxR = Math.max(24, rect.width * 0.42);
+  const dx = clientX - cx;
+  const dy = clientY - cy;
+  const dist = Math.hypot(dx, dy);
+
+  const clamped = Math.min(dist, maxR);
+  const visX = dist > 0.001 ? (dx / dist) * clamped : 0;
+  const visY = dist > 0.001 ? (dy / dist) * clamped : 0;
+  joystickStick.style.transform = `translate3d(${visX.toFixed(1)}px, ${visY.toFixed(1)}px, 0)`;
+
+  const norm = Math.min(1, dist / maxR);
+  if (norm <= joystick.deadzone || dist <= 0.001) {
+    joystick.moveX = 0;
+    joystick.moveY = 0;
+  } else {
+    const mag = Math.min(1, (norm - joystick.deadzone) / (1 - joystick.deadzone));
+    joystick.moveX = (dx / dist) * mag;
+    joystick.moveY = (dy / dist) * mag;
+  }
+}
+
+joystickZone.addEventListener('pointerdown', (e) => {
+  if (isSimFrozen() || state.paused || !isGameplayMode()) return;
+  if (e.pointerId === pointer.firePointerId || e.pointerId === pointer.dashPointerId) return;
+  if (pointer.boatPointerId !== null && pointer.boatPointerId !== e.pointerId) return;
+  e.preventDefault();
+  e.stopPropagation();
+  SFX.init();
+  try {
+    joystickZone.setPointerCapture(e.pointerId);
+  } catch {
+    // ignore pointer capture failures on synthetic/unsupported events
+  }
+  state.isTouch = true;
+  updateFireVisibility();
+  pointer.boatPointerId = e.pointerId;
+  joystick.active = true;
+  joystickBase.classList.add('is-active');
+  updateJoystickFromClient(e.clientX, e.clientY);
+});
+
+joystickZone.addEventListener('pointermove', (e) => {
+  if (joystick.active && e.pointerId === pointer.boatPointerId) {
+    updateJoystickFromClient(e.clientX, e.clientY);
+  }
+});
+
+joystickZone.addEventListener('lostpointercapture', releasePointer);
+
 window.addEventListener(
   'pointerdown',
   (e) => {
@@ -4915,52 +5723,33 @@ window.addEventListener(
 canvas.addEventListener('pointerdown', (e) => {
   SFX.init();
   if (isSimFrozen()) return;
-  const pos = toGameCoords(e.clientX, e.clientY);
   if (e.pointerType === 'touch') {
     state.isTouch = true;
     updateFireVisibility();
-    if (!pointer.draggingBoat || (e.isPrimary && e.pointerId !== pointer.boatPointerId)) {
-      pointer.x = pos.x;
-      pointer.y = pos.y;
-      pointer.active = true;
-      pointer.draggingBoat = true;
-      pointer.boatPointerId = e.pointerId;
-      pointer.dragOffsetX = state.boat.x - pos.x;
-      pointer.dragOffsetY = state.boat.y - pos.y;
-      if (Math.hypot(pointer.dragOffsetX, pointer.dragOffsetY) > 165) {
-        pointer.dragOffsetX = 0;
-        pointer.dragOffsetY = -18;
-      }
-    } else if (!state.paused && isGameplayMode()) {
-      requestFireShot(getAutoAimAngle());
-    }
-  } else {
-    if (e.button !== 0) return;
-    state.isTouch = false;
-    updateFireVisibility();
-    pointer.x = pos.x;
-    pointer.y = pos.y;
-    pointer.down = true;
-    pointer.downId = e.pointerId;
-    pointer.active = true;
-    if (!state.paused && isGameplayMode()) {
-      const m = getMuzzleWorld();
-      state.boat.aimAngle = Math.max(-0.95, Math.min(0.95, Math.atan2(pos.y - m.y, pos.x - m.x)));
-      requestFireShot(state.boat.aimAngle);
-    }
+    return;
+  }
+  const pos = toGameCoords(e.clientX, e.clientY);
+  if (e.button !== 0) return;
+  state.isTouch = false;
+  updateFireVisibility();
+  pointer.x = pos.x;
+  pointer.y = pos.y;
+  pointer.down = true;
+  pointer.downId = e.pointerId;
+  pointer.active = true;
+  if (!state.paused && isGameplayMode()) {
+    const m = getMuzzleWorld();
+    state.boat.aimAngle = Math.max(-0.95, Math.min(0.95, Math.atan2(pos.y - m.y, pos.x - m.x)));
+    requestFireShot(state.boat.aimAngle);
   }
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (pointer.draggingBoat && e.pointerId === pointer.boatPointerId) {
-    const pos = toGameCoords(e.clientX, e.clientY);
-    pointer.x = pos.x;
-    pointer.y = pos.y;
-    pointer.active = true;
-    pointer.moved = true;
+  if (joystick.active && e.pointerId === pointer.boatPointerId) {
+    updateJoystickFromClient(e.clientX, e.clientY);
     return;
   }
-  if (!pointer.draggingBoat && e.pointerType !== 'touch') {
+  if (e.pointerType !== 'touch') {
     const pos = toGameCoords(e.clientX, e.clientY);
     pointer.x = pos.x;
     pointer.y = pos.y;
@@ -4971,8 +5760,7 @@ window.addEventListener('pointermove', (e) => {
 
 function releasePointer(e) {
   if (e.pointerId === pointer.boatPointerId) {
-    pointer.draggingBoat = false;
-    pointer.boatPointerId = null;
+    resetJoystick(true);
   }
   if (releaseFirePointer(e.pointerId)) {
     btnFire.classList.remove('is-pressed');
@@ -5030,6 +5818,7 @@ btnDash.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   SFX.init();
   if (isSimFrozen()) return;
+  if (e.pointerId === pointer.boatPointerId || e.pointerId === pointer.firePointerId) return;
   pointer.dashPointerId = e.pointerId;
   btnDash.classList.add('is-pressed');
   if (!state.paused && isGameplayMode()) triggerDash();
@@ -5041,6 +5830,7 @@ btnSpecial.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   SFX.init();
   if (isSimFrozen()) return;
+  if (e.pointerId === pointer.boatPointerId) return;
   if (!btnSpecial.disabled && !state.paused && isGameplayMode()) {
     btnSpecial.classList.add('is-pressed');
     activateSpecial();
@@ -5053,6 +5843,7 @@ btnReload.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   SFX.init();
   if (isSimFrozen()) return;
+  if (e.pointerId === pointer.boatPointerId) return;
   if (!state.paused && isGameplayMode()) startReload();
 });
 

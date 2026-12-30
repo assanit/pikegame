@@ -82,8 +82,14 @@
       </div>
       <div id="devToast" class="dev-toast hidden" role="status" aria-live="polite">PNG збережено</div>
 
-      <!-- Bottom Right Touch Controls (Left half completely free for boat steering) -->
+      <!-- Bottom Touch Controls (Left virtual joystick + Right action buttons) -->
       <div id="bottomControls" class="bottom-controls hidden">
+        <div id="joystickZone" class="joystick-zone hidden" aria-label="Джойстик керування човном">
+          <div id="joystickBase" class="joystick-base">
+            <div class="joystick-ring-ticks" aria-hidden="true"></div>
+            <div id="joystickStick" class="joystick-stick"></div>
+          </div>
+        </div>
         <div id="fireZone" class="fire-zone hidden" aria-hidden="true"></div>
         <div class="bottom-right-controls">
           <div class="dash-reload-stack">
@@ -140,7 +146,7 @@
             <button id="btnStartBossDirect" type="button" class="btn-boss-direct">⚔ ОДРАЗУ ДО БОСА</button>
           </div>
           <div class="start-controls-hint">
-            <div>📱 <b>Телефон:</b> ліворуч — човен • праворуч — «ВОГОНЬ» (утримання на «Картечі»), «РИВОК!» (щит-хвиля + буст), «СПЕЦ»</div>
+            <div>📱 <b>Телефон:</b> ліворуч — джойстик човна • праворуч — «ВОГОНЬ» (утримання на «Картечі»), «РИВОК!» (щит-хвиля + буст), «СПЕЦ»</div>
             <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — заряд • E — «Картеч» • Пробіл / Shift — ривок • P / Esc — пауза</div>
           </div>
         </div>
