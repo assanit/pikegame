@@ -370,7 +370,7 @@ const WATER_DRAW_H = H - WATER_TOP_Y;
 const WATER_TILE_W = 960;
 const WATER_SCROLL_BASE = 148;
 const BANK_PARALLAX = 0.35;
-const COVE_SEAM_W = 112;
+const COVE_SEAM_W = 140;
 
 const assets = {};
 const silhouetteCache = {};
@@ -430,12 +430,11 @@ function makeFeatheredCoveEdgeCanvas(img) {
   const g = c.getContext('2d');
   g.drawImage(img, 0, 0, edgeW, natH, 0, 0, edgeW, natH);
 
-  // Row-aware seam: tight non-ghosting cut on upper trees/bank, wide cosine fade on water
-  const bankFadeW = Math.max(8, Math.round(edgeW * 0.14));
+  // Row-aware seam: wider smooth bank fade (~48px at 960w) without pale bank lift, full cosine fade on water
+  const bankFadeW = Math.max(12, Math.round(edgeW * 0.34));
   const waterFadeW = edgeW;
   const imgData = g.getImageData(0, 0, edgeW, natH);
   const data = imgData.data;
-  const liftSpan = bankFadeW * 2.6;
 
   for (let y = 0; y < natH; y++) {
     const yn = y / natH;
@@ -449,23 +448,12 @@ function makeFeatheredCoveEdgeCanvas(img) {
     } else {
       fadeW = waterFadeW;
     }
-    const doBankLift = yn < 0.46;
-    const vertLiftFactor = doBankLift ? 1 - Math.max(0, (yn - 0.36) / 0.1) : 0;
     const rowOff = y * edgeW * 4;
 
-    for (let x = 0; x < edgeW; x++) {
+    for (let x = 0; x < fadeW; x++) {
       const idx = rowOff + x * 4;
-      if (doBankLift && x < liftSpan) {
-        const lift = (1 - x / liftSpan) * 0.16 * vertLiftFactor;
-        const mult = 1 + lift;
-        data[idx] = Math.min(255, Math.round(data[idx] * mult));
-        data[idx + 1] = Math.min(255, Math.round(data[idx + 1] * mult));
-        data[idx + 2] = Math.min(255, Math.round(data[idx + 2] * mult));
-      }
-      if (x < fadeW) {
-        const a = 0.5 - 0.5 * Math.cos(Math.PI * ((x + 0.5) / fadeW));
-        data[idx + 3] = Math.round(data[idx + 3] * a);
-      }
+      const a = 0.5 - 0.5 * Math.cos(Math.PI * ((x + 0.5) / fadeW));
+      data[idx + 3] = Math.round(data[idx + 3] * a);
     }
   }
   g.putImageData(imgData, 0, 0);
@@ -1129,6 +1117,62 @@ function createBoss() {
   };
 }
 
+function buildBossCircles(cx, cy, scale, tilt, spriteKey, isDeepDive, isStun) {
+  const stunMult = isStun ? 1.12 : 1.0;
+  let local;
+  if (isDeepDive) {
+    local = [
+      { part: 'head', lx: -56, ly: 5, r: 24 },
+      { part: 'torso', lx: -2, ly: 1, r: 30 },
+      { part: 'tail', lx: 54, ly: -2, r: 23 }
+    ];
+  } else if (spriteKey === 'bossSmug') {
+    local = [
+      { part: 'head', lx: -48, ly: -18, r: 38 * stunMult },
+      { part: 'torso', lx: 24, ly: -12, r: 44 * stunMult },
+      { part: 'tail', lx: 22, ly: 44, r: 30 * stunMult }
+    ];
+  } else if (spriteKey === 'bossAttack') {
+    local = [
+      { part: 'head', lx: -56, ly: -4, r: 40 * stunMult },
+      { part: 'torso', lx: 24, ly: -14, r: 44 * stunMult },
+      { part: 'tail', lx: 32, ly: 42, r: 32 * stunMult }
+    ];
+  } else if (spriteKey === 'bossDive') {
+    local = [
+      { part: 'head', lx: -64, ly: 38, r: 32 },
+      { part: 'torso', lx: 0, ly: -2, r: 38 },
+      { part: 'tail', lx: 68, ly: -34, r: 30 }
+    ];
+  } else {
+    local = [
+      { part: 'head', lx: -76, ly: 8, r: 34 * stunMult },
+      { part: 'torso', lx: -4, ly: 2, r: 42 * stunMult },
+      { part: 'tail', lx: 76, ly: -2, r: 33 * stunMult }
+    ];
+  }
+  const cos = tilt ? Math.cos(tilt) : 1;
+  const sin = tilt ? Math.sin(tilt) : 0;
+  return local.map((c) => {
+    const sx = c.lx * scale;
+    const sy = c.ly * scale;
+    return {
+      part: c.part,
+      x: cx + sx * cos - sy * sin,
+      y: cy + sx * sin + sy * cos,
+      r: c.r * scale
+    };
+  });
+}
+
+function hitTestCircles(px, py, pr, circles) {
+  for (let i = 0; i < circles.length; i++) {
+    const c = circles[i];
+    if (Math.hypot(px - c.x, py - c.y) < c.r + pr) return true;
+  }
+  return false;
+}
+
 function getBossHitInfo() {
   const boss = state.boss;
   const isDeepDive = boss.state === 'dive_approach' && (boss.diveSub === 'track' || boss.diveSub === 'lock' || boss.depth >= 0.55);
@@ -1137,7 +1181,15 @@ function getBossHitInfo() {
   const radius = isDeepDive
     ? BOSS_CFG.diveHitRadius
     : (isStun ? BOSS_CFG.hitRadiusStunned : BOSS_CFG.hitRadius) * boss.scale;
-  return { x: boss.x, y, radius, isDeepDive, isStun };
+  const circles = buildBossCircles(boss.x, y, boss.scale, boss.tilt, boss.spriteKey || 'bossSwimA', isDeepDive, isStun);
+  return { x: boss.x, y, radius, isDeepDive, isStun, circles };
+}
+
+function getTeaserHitInfo() {
+  const t = state.approach.teaser;
+  const isDeepDive = t.phase === 'dive';
+  const circles = buildBossCircles(t.x, t.y, t.scale, t.tilt, t.spriteKey || 'bossSwimA', isDeepDive, false);
+  return { x: t.x, y: t.y, radius: 58 * t.scale, isDeepDive, circles };
 }
 
 function createRiverState() {
@@ -1346,6 +1398,10 @@ function resetMatch(mode = 'approach') {
   state.river.coveX = mode === 'approach' ? W : 0;
   clearBoatWakePool();
   state.approach = createApproachState();
+  if (mode === 'boss') {
+    state.approach.progress = 1;
+    state.approach.elapsed = LEVEL1_PACE.approachDuration;
+  }
   state.whirlpools = [];
   state.tailWaves = [];
   state.boat = createBoat();
@@ -1389,7 +1445,7 @@ function startBossDirect() {
   state.river.coveX = 0;
   clearForegroundCattails();
   SFX.roar();
-  spawnSplash(state.boss.x, state.boss.y + 38, 16, 175, '#dcf7ff', 4.0);
+  spawnSplash(state.boss.x, state.boss.y - 6, 16, 165, '#dcf7ff', 3.6);
   showBanner(`БІЙ З МЕГАЩУКОЮ! ${state.boss.maxHp} HP`, 2.2);
 }
 
@@ -1420,8 +1476,8 @@ function enterBossBattleFromApproach() {
   state.enemySpawnTimer = 2.6;
   state.obstacleSpawnTimer = 3.6;
   SFX.roar();
-  spawnSplash(state.boss.x, state.boss.y + 38, 18, 185, '#dcf7ff', 4.2);
-  spawnRipple(state.boss.x, state.boss.y + 16, 18, 118, 'rgba(224,247,255,0.88)', 4);
+  spawnSplash(state.boss.x, state.boss.y - 6, 18, 175, '#dcf7ff', 3.8);
+  spawnRipple(state.boss.x, state.boss.y - 12, 18, 86, 'rgba(224,247,255,0.48)', 2.4);
   showBanner(`МЕГАЩУКА! ${state.boss.hp} / ${state.boss.maxHp} HP`, 2.3);
   syncUI();
   updateHUD();
@@ -1438,6 +1494,8 @@ function endBattle(victory) {
   resetInput();
   clearButtonStates();
   syncUI();
+  updateHUD();
+  scoreText.textContent = `${state.score}`;
   endScore.textContent = `${state.score}`;
   endKills.textContent = `${state.kills}`;
   if (victory) {
@@ -1544,6 +1602,7 @@ function syncDevUI() {
 
   devPanel.classList.toggle('hidden', !dev.enabled);
   devToolbar.classList.toggle('hidden', !dev.panelOpen);
+  document.getElementById('demoFrame')?.classList.toggle('has-dev-panel', dev.enabled && dev.panelOpen);
 
   btnDevGod.classList.toggle('is-active-warn', dev.god);
   btnDevFreeze.classList.toggle('is-active-warn', dev.frozen);
@@ -1800,7 +1859,8 @@ function updateHUD() {
     const apPct = Math.max(0, Math.min(100, Math.round(state.approach.progress * 100)));
     approachPct.textContent = `${apPct}%`;
     approachFill.style.width = `${apPct}%`;
-    approachBoatMark.style.left = `${apPct}%`;
+    const markPct = 5 + apPct * 0.9;
+    approachBoatMark.style.left = `${markPct.toFixed(1)}%`;
   } else {
     const hpPct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
     bossHpFill.style.width = `${hpPct}%`;
@@ -2427,16 +2487,20 @@ function spawnWhirlpool(x, y, riverH) {
 
   let wx = Math.max(220, Math.min(W - 95, x));
   let span = getRiverSpan(wx);
-  let wy = Math.max(span.top + ry + 8, Math.min(span.bottom - ry - 10, y));
+  let visualTop = wx < (state.river ? state.river.coveX : 0) ? RIVER_SCROLL_SHORE_Y + 14 : span.top;
+  let minWpY = Math.max(span.top, visualTop) + ry + 12;
+  let wy = Math.max(minWpY, Math.min(span.bottom - ry - 10, y));
 
   // On "Хижак", whirlpools start active immediately, so guarantee honest offset from boat
   if (hard && Math.hypot(wx - b.x, wy - b.y) < cfg.hardMinBoatDist) {
     wx = Math.min(W - 110, Math.max(wx, b.x + cfg.hardMinBoatDist));
     span = getRiverSpan(wx);
+    visualTop = wx < (state.river ? state.river.coveX : 0) ? RIVER_SCROLL_SHORE_Y + 14 : span.top;
+    minWpY = Math.max(span.top, visualTop) + ry + 12;
     if (Math.hypot(wx - b.x, wy - b.y) < cfg.hardMinBoatDist) {
-      wy = b.y > span.mid ? span.top + ry + 12 : span.bottom - ry - 12;
+      wy = b.y > span.mid ? minWpY : span.bottom - ry - 12;
     }
-    wy = Math.max(span.top + ry + 8, Math.min(span.bottom - ry - 10, wy));
+    wy = Math.max(minWpY, Math.min(span.bottom - ry - 10, wy));
   }
 
   state.whirlpools.push({
@@ -2491,8 +2555,10 @@ function updateWhirlpools(dt) {
     wp.rot += dt * cfg.swirlSpeed * (wp.active ? 1.15 : 0.7);
     wp.x += wp.vx * dt;
 
-    const span = getRiverSpan(Math.max(0, Math.min(W, wp.x)));
-    wp.y = Math.max(span.top + wp.ry * 0.5, Math.min(span.bottom - wp.ry * 0.5, wp.y));
+    const clampedX = Math.max(0, Math.min(W, wp.x));
+    const span = getRiverSpan(clampedX);
+    const visualTop = clampedX < (state.river ? state.river.coveX : 0) ? RIVER_SCROLL_SHORE_Y + 14 : span.top;
+    wp.y = Math.max(Math.max(span.top, visualTop) + wp.ry + 8, Math.min(span.bottom - wp.ry - 8, wp.y));
 
     if (!wp.active && wp.age >= wp.telegraphDur) {
       wp.active = true;
@@ -2677,7 +2743,7 @@ function updateTeaser(dt) {
       } else {
         // Staggered whirlpools in upper & lower halves with clear >= 112 px corridor
         const ry = Math.round(LEVEL1_PACE.whirlpool.radiusFrac * midSpan.height);
-        const topWpY = midSpan.top + ry + 12;
+        const topWpY = Math.max(midSpan.top, RIVER_SCROLL_SHORE_Y + 14) + ry + 14;
         const botWpY = midSpan.bottom - ry - 14;
         spawnWhirlpool(545, topWpY, midSpan.height);
         spawnWhirlpool(695, botWpY, midSpan.height);
@@ -3145,7 +3211,7 @@ function updateBoss(dt) {
     boss.y += (ty - boss.y) * Math.min(1, dt * 3.2);
 
     if (Math.random() < dt * 8) {
-      spawnRipple(boss.x + 28, boss.y + 10, 8, 38, 'rgba(224,247,255,0.4)', 1.8);
+      spawnRipple(boss.x + 28, boss.y - 14, 8, 34, 'rgba(224,247,255,0.26)', 1.4);
     }
 
     boss.attackCd -= dt;
@@ -3685,8 +3751,8 @@ function updateBullets(dt) {
     // Teaser boss during Level 1 approach
     if (!remove && state.mode === 'approach' && state.approach.teaser.active) {
       const t = state.approach.teaser;
-      const hitR = 58 * t.scale;
-      if (Math.hypot(bul.x - t.x, bul.y - t.y) < hitR) {
+      const tInfo = getTeaserHitInfo();
+      if (hitTestCircles(bul.x, bul.y, bul.r, tInfo.circles)) {
         remove = true;
         const perAppearCap = state.boss.maxHp * LEVEL1_PACE.teaserDamageCapPerAppear;
         const totalCap = state.boss.maxHp * LEVEL1_PACE.teaserTotalDamageCap;
@@ -3729,7 +3795,7 @@ function updateBullets(dt) {
     const boss = state.boss;
     if (!remove && boss.active) {
       const info = getBossHitInfo();
-      if (Math.hypot(bul.x - info.x, bul.y - info.y) < info.radius) {
+      if (hitTestCircles(bul.x, bul.y, bul.r, info.circles)) {
         remove = true;
         const diff = getDifficultyConfig();
         const mult = info.isDeepDive ? BOSS_CFG.diveDmgMult : info.isStun ? diff.stunDmgMult : 1;
@@ -4004,11 +4070,11 @@ function drawWaterClippedSprite(
   const rotBound = tilt ? Math.ceil(Math.hypot(w, h)) : Math.ceil(Math.max(w, h));
   const bw = Math.min(960, Math.max(Math.ceil(w) + extraPad, rotBound + extraPad));
   const bh = Math.min(720, Math.max(Math.ceil(h) + extraPad, rotBound + extraPad));
-  ensureScratchSize(bw, bh);
+  ensureScratchSize(bw + 4, bh + 4);
 
   // 1. Compose sprite (optional armor outline, procedural undulation, hit flash) onto scratchMain
   const sctx = scratchMainCtx;
-  sctx.clearRect(0, 0, bw, bh);
+  sctx.clearRect(0, 0, scratchMain.width, scratchMain.height);
   sctx.save();
   sctx.translate(bw / 2, bh / 2);
   if (tilt) sctx.rotate(tilt);
@@ -4096,7 +4162,7 @@ function drawWaterClippedSprite(
   // 3. Lower submerged half: river teal-green tint + narrow horizontal ripple strips
   if (localWaterY < bh - 1) {
     const subCtx = scratchSubCtx;
-    subCtx.clearRect(0, 0, bw, bh);
+    subCtx.clearRect(0, 0, scratchSub.width, scratchSub.height);
     subCtx.drawImage(scratchMain, 0, 0, bw, bh, 0, 0, bw, bh);
     subCtx.save();
     subCtx.globalCompositeOperation = 'source-atop';
@@ -4175,11 +4241,11 @@ function drawWaterClippedSprite(
     }
 
     // Subtle expanding surface ring around intersection
-    ctx.globalAlpha = (1 - ringPulse) * 0.42 * alpha * Math.min(1.4, collarWake);
+    ctx.globalAlpha = (1 - ringPulse) * 0.26 * alpha * Math.min(1.4, collarWake);
     ctx.strokeStyle = 'rgba(186, 246, 255, 0.9)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(collarX, worldWaterY + 1, hw * (0.86 + ringPulse * 0.36), Math.max(5, hw * 0.16 * (0.9 + ringPulse * 0.4)), 0, 0, Math.PI * 2);
+    ctx.ellipse(collarX, worldWaterY, hw * (0.86 + ringPulse * 0.36), Math.max(4, hw * 0.11 * (0.9 + ringPulse * 0.3)), 0, 0, Math.PI * 2);
     ctx.stroke();
 
     // Wavy foam crest directly on worldWaterY
@@ -4359,8 +4425,9 @@ function drawRiverDebris() {
       ctx.ellipse(0, 0, d.size * 1.45, d.size * 0.62, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (d.kind === 'twig') {
-      ctx.strokeStyle = 'rgba(92, 64, 38, 0.56)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(92, 64, 38, 0.42)';
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(-d.size * 2.0, 0);
       ctx.lineTo(d.size * 2.0, d.size * 0.25);
@@ -4446,6 +4513,26 @@ function drawBackground() {
         );
       }
       ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
+
+      // Soft riverbank haze + shoreline reed cluster disguising the bank/tree seam without double-exposure
+      ctx.save();
+      const mistG = ctx.createLinearGradient(coveX - 24, 0, coveX + 72, 0);
+      mistG.addColorStop(0, 'rgba(38, 72, 62, 0)');
+      mistG.addColorStop(0.38, 'rgba(38, 72, 62, 0.24)');
+      mistG.addColorStop(1, 'rgba(38, 72, 62, 0)');
+      ctx.fillStyle = mistG;
+      ctx.fillRect(coveX - 24, 0, 96, 255);
+
+      if (isImgReady('fgCattails')) {
+        const cImg = assets.fgCattails;
+        const ch = Math.round(H * 0.25);
+        const cw = ch * (cImg.naturalWidth / cImg.naturalHeight);
+        ctx.globalAlpha = 0.88;
+        ctx.translate(coveX + 12, 266);
+        ctx.rotate(Math.sin(state.time * 2.1) * 0.024);
+        ctx.drawImage(cImg, -cw / 2, -ch, cw, ch);
+      }
+      ctx.restore();
     } else {
       ctx.drawImage(assets.bgRiver, coveX, 0, W, H);
     }
@@ -5300,10 +5387,13 @@ function drawDebugOverlay() {
   // Boss or Teaser hitboxes & breach target
   if (state.mode === 'approach' && state.approach.teaser.active) {
     const t = state.approach.teaser;
+    const tInfo = getTeaserHitInfo();
     ctx.strokeStyle = '#f43f5e';
-    ctx.beginPath();
-    ctx.arc(t.x, t.y, 58 * t.scale, 0, Math.PI * 2);
-    ctx.stroke();
+    for (const c of tInfo.circles) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.strokeStyle = 'rgba(251, 146, 60, 0.7)';
     ctx.beginPath();
     ctx.arc(t.x, t.y, BOSS_CFG.bumpRadius * t.scale, 0, Math.PI * 2);
@@ -5312,9 +5402,11 @@ function drawDebugOverlay() {
   if (state.boss.active) {
     const info = getBossHitInfo();
     ctx.strokeStyle = '#f43f5e';
-    ctx.beginPath();
-    ctx.arc(info.x, info.y, info.radius, 0, Math.PI * 2);
-    ctx.stroke();
+    for (const c of info.circles) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.strokeStyle = 'rgba(251, 146, 60, 0.7)';
     ctx.beginPath();
     ctx.arc(state.boss.x, state.boss.y, BOSS_CFG.bumpRadius * state.boss.scale, 0, Math.PI * 2);
@@ -5342,7 +5434,10 @@ function drawDebugOverlay() {
         : 'approach'
       : `${state.boss.state}${state.boss.state === 'dive_approach' ? '/' + state.boss.diveSub : ''} P${state.boss.phase}`;
   const diveStr = state.boss.state === 'dive_approach' ? ` dive:${state.boss.diveRemainingSec.toFixed(2)}s` : '';
-  const targetStr = ` target:(${Math.round(state.boss.warnX)},${Math.round(state.boss.warnY)})`;
+  const targetStr =
+    state.mode === 'boss' && (state.boss.state === 'dive_approach' || state.boss.state === 'breach_jump')
+      ? ` target:(${Math.round(state.boss.warnX)},${Math.round(state.boss.warnY)})`
+      : '';
   const boatSpd = Math.round(Math.hypot(state.boat.vx, state.boat.vy));
   const dbgJoyX = Math.abs(joystick.smoothX) < 0.005 ? 0 : joystick.smoothX;
   const dbgJoyY = Math.abs(joystick.smoothY) < 0.005 ? 0 : joystick.smoothY;
@@ -5456,7 +5551,7 @@ function render() {
       const shrink = 1 - Math.min(0.45, boss.jumpH / 260);
       drawShadow(boss.x, boss.warnY + 18, 76 * shrink, 20 * shrink, 0.34 * shrink);
     } else {
-      drawShadow(boss.x, boss.y + 24, 72 * boss.scale, 16 * boss.scale, 0.24);
+      drawShadow(boss.x, boss.y + 14, 68 * boss.scale, 13 * boss.scale, 0.18);
     }
   }
 
@@ -5707,7 +5802,22 @@ function render() {
     ctx.globalAlpha = Math.min(1, (pop.life / pop.maxLife) * 1.6);
     ctx.font = `900 ${pop.size}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.lineWidth = 4;
+    if (pop.text.includes('СПЕЦ ГОТОВИЙ')) {
+      const tw = ctx.measureText(pop.text).width;
+      const padX = 10;
+      const boxH = pop.size + 10;
+      const boxY = pop.y - pop.size - 2;
+      ctx.fillStyle = 'rgba(2, 12, 20, 0.78)';
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(pop.x - tw * 0.5 - padX, boxY, tw + padX * 2, boxH, 999);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 4.5;
+    } else {
+      ctx.lineWidth = 4;
+    }
     ctx.strokeStyle = 'rgba(0,0,0,0.85)';
     ctx.strokeText(pop.text, pop.x, pop.y);
     ctx.fillStyle = pop.color;
@@ -6216,6 +6326,7 @@ function buildTestSnapshot() {
   let bossSnap;
   if (isTeaser) {
     const t = state.approach.teaser;
+    const tInfo = getTeaserHitInfo();
     bossSnap = {
       active: true,
       state: t.phase,
@@ -6235,7 +6346,8 @@ function buildTestSnapshot() {
       x: t.x,
       y: t.y,
       isDeepDive: t.phase === 'dive',
-      shadowVisible: false
+      shadowVisible: false,
+      hitCircles: tInfo.circles.map((c) => ({ part: c.part, x: c.x, y: c.y, r: c.r }))
     };
   } else {
     const hitInfo = getBossHitInfo();
@@ -6261,7 +6373,8 @@ function buildTestSnapshot() {
       x: state.boss.x,
       y: state.boss.y,
       isDeepDive: hitInfo.isDeepDive,
-      shadowVisible
+      shadowVisible,
+      hitCircles: hitInfo.circles.map((c) => ({ part: c.part, x: c.x, y: c.y, r: c.r }))
     };
   }
 
@@ -6279,11 +6392,9 @@ function buildTestSnapshot() {
     paused: Boolean(state.paused),
     difficulty: state.difficulty,
     approachPct:
-      state.mode === 'approach'
-        ? Number((state.approach.progress * 100).toFixed(2))
-        : state.mode === 'boss' || state.mode === 'victory'
-        ? 100
-        : 0,
+      state.mode === 'title'
+        ? 0
+        : Number((Math.max(0, Math.min(1, state.approach.progress)) * 100).toFixed(2)),
     phase: state.mode === 'boss' ? state.boss.phase : 0,
     score: state.score,
     time: state.time,

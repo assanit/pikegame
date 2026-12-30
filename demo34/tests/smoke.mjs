@@ -255,90 +255,123 @@ async function run() {
       await page.click('#btnDevTeaser');
       await page.click('#btnDevFreeze');
 
-      const t1 = await page.evaluate(() => {
-        let sawWhirlpool = false;
-        let sawTailWave = false;
-        let maxAppearDmg = 0;
-        let cappedSeen = false;
-        let shotTaken = false;
-        let shotSnap = null;
+      const t1Strike = await page.evaluate(() => {
         let s = window.__PIKE_TEST__.getState();
-        for (let i = 0; i < 420; i++) {
+        for (let i = 0; i < 280; i++) {
           if (s.boss.isTeaser && s.boss.state === 'strike') {
             window.__PIKE_TEST__.setBotInput({ moveX: 0, moveY: (s.boss.y - s.boat.y) * 0.02, fireTap: i % 5 === 0 });
           } else {
             window.__PIKE_TEST__.setBotInput({ moveX: 0, moveY: 0, fireTap: i % 6 === 0 });
           }
           s = window.__PIKE_TEST__.step(2);
-          if (s.whirlpools.length > 0) sawWhirlpool = true;
-          if (s.tailWaves.length > 0) sawTailWave = true;
-          if (s.boss.teaserDamageThisAppear > maxAppearDmg) maxAppearDmg = s.boss.teaserDamageThisAppear;
-          if (s.boss.teaserHitsCapped) cappedSeen = true;
-          if (!shotTaken && s.boss.isTeaser && s.boss.state === 'strike' && s.whirlpools.length > 0 && s.tailWaves.length > 0) {
+          if (s.boss.isTeaser && s.boss.state === 'strike' && s.whirlpools.length > 0 && s.tailWaves.length > 0) {
             window.__PIKE_TEST__.renderNow();
-            shotTaken = true;
-            shotSnap = s;
+            return s;
           }
-          if (!s.boss.isTeaser && i > 60) break;
         }
-        if (!shotTaken) window.__PIKE_TEST__.renderNow();
-        return { sawWhirlpool, sawTailWave, maxAppearDmg, cappedSeen, finalSnap: s, shotTaken, maxHp: s.boss.maxHp, shotSnap };
+        window.__PIKE_TEST__.renderNow();
+        return s;
       });
-      sampleInvariants(t1.shotSnap || t1.finalSnap, inv, 'teaser1-20pct');
+      sampleInvariants(t1Strike, inv, 'teaser1-strike');
+      assertCheck(
+        t1Strike.boss.isTeaser && t1Strike.whirlpools.length > 0 && t1Strike.tailWaves.length > 0,
+        'teaser1-active-frame-hazards',
+        `pct=${t1Strike.approachPct}%, isTeaser=${t1Strike.boss.isTeaser}, wp=${t1Strike.whirlpools.length}, tw=${t1Strike.tailWaves.length}`
+      );
+      const t1WpOk = t1Strike.whirlpools.every((wp) => wp.y - wp.ry >= 184 - 2);
+      assertCheck(
+        t1WpOk,
+        'teaser1-whirlpool-below-bank',
+        t1Strike.whirlpools.map((wp) => `top=${(wp.y - wp.ry).toFixed(1)}`).join(', ') || 'none'
+      );
+      await saveShot(page, '03-teaser1-20pct-960x540.png');
+
+      const t1 = await page.evaluate(() => {
+        let maxAppearDmg = 0;
+        let cappedSeen = false;
+        let s = window.__PIKE_TEST__.getState();
+        maxAppearDmg = Math.max(maxAppearDmg, s.boss.teaserDamageThisAppear || 0);
+        if (s.boss.teaserHitsCapped) cappedSeen = true;
+        for (let i = 0; i < 360; i++) {
+          window.__PIKE_TEST__.setBotInput({ moveX: 0, moveY: (s.boss.y - s.boat.y) * 0.02, fireTap: i % 4 === 0 });
+          s = window.__PIKE_TEST__.step(2);
+          if (s.boss.teaserDamageThisAppear > maxAppearDmg) maxAppearDmg = s.boss.teaserDamageThisAppear;
+          if (s.stats.maxTeaserAppearDamage > maxAppearDmg) maxAppearDmg = s.stats.maxTeaserAppearDamage;
+          if (s.boss.teaserHitsCapped) cappedSeen = true;
+          if (!s.boss.isTeaser) break;
+        }
+        return { maxAppearDmg, cappedSeen, maxHp: s.boss.maxHp };
+      });
       const t1Cap = t1.maxHp * 0.05;
-      assertCheck(t1.sawWhirlpool && t1.sawTailWave, 'teaser1-hazards', `whirlpool=${t1.sawWhirlpool}, tailWave=${t1.sawTailWave}`);
       assertCheck(
         t1.maxAppearDmg <= t1Cap + 1e-6 && t1.cappedSeen,
         'teaser1-damage-cap-5pct',
         `maxAppearDmg=${t1.maxAppearDmg.toFixed(1)} / cap=${t1Cap.toFixed(1)}, capped=${t1.cappedSeen}`
       );
-      await saveShot(page, '03-teaser1-20pct-960x540.png');
 
       // Jump to Teaser #2 (55%)
       await page.click('#btnDevTeaser');
       await page.click('#btnDevFreeze');
+      const t2Strike = await page.evaluate(() => {
+        let s = window.__PIKE_TEST__.getState();
+        for (let i = 0; i < 280; i++) {
+          window.__PIKE_TEST__.setBotInput({
+            moveX: 0.4 * (s.boat.x < 340 ? 1 : 0),
+            moveY: (s.boss.y - s.boat.y) * 0.02,
+            fireTap: i % 4 === 0
+          });
+          s = window.__PIKE_TEST__.step(2);
+          if (s.boss.isTeaser && s.boss.state === 'strike' && s.whirlpools.length > 0 && s.tailWaves.length > 0) {
+            window.__PIKE_TEST__.renderNow();
+            return s;
+          }
+        }
+        window.__PIKE_TEST__.renderNow();
+        return s;
+      });
+      sampleInvariants(t2Strike, inv, 'teaser2-strike');
+      assertCheck(
+        t2Strike.boss.isTeaser && t2Strike.whirlpools.length > 0 && t2Strike.tailWaves.length > 0,
+        'teaser2-active-frame-hazards',
+        `pct=${t2Strike.approachPct}%, isTeaser=${t2Strike.boss.isTeaser}, wp=${t2Strike.whirlpools.length}, tw=${t2Strike.tailWaves.length}`
+      );
+      const t2WpOk = t2Strike.whirlpools.every((wp) => wp.y - wp.ry >= 184 - 2);
+      assertCheck(
+        t2WpOk,
+        'teaser2-whirlpool-below-bank',
+        t2Strike.whirlpools.map((wp) => `top=${(wp.y - wp.ry).toFixed(1)}`).join(', ') || 'none'
+      );
+      await saveShot(page, '04-teaser2-55pct-960x540.png');
+
       const t2 = await page.evaluate(() => {
-        let sawWhirlpool = false;
-        let sawTailWave = false;
         let maxAppearDmg = 0;
         let maxTotalDmg = 0;
         let cappedSeen = false;
-        let shotTaken = false;
-        let shotSnap = null;
         let s = window.__PIKE_TEST__.getState();
-        // Force boat near middle and spam fire toward teaser 2 so we verify both 5% appear and 10% total caps
-        for (let i = 0; i < 420; i++) {
-          window.__PIKE_TEST__.setBotInput({ moveX: 0.4 * (s.boat.x < 340 ? 1 : 0), moveY: (s.boss.y - s.boat.y) * 0.02, fireTap: i % 4 === 0 });
+        maxAppearDmg = Math.max(maxAppearDmg, s.boss.teaserDamageThisAppear || 0);
+        maxTotalDmg = Math.max(maxTotalDmg, s.stats.teaserTotalDamage || 0);
+        if (s.boss.teaserHitsCapped) cappedSeen = true;
+        for (let i = 0; i < 360; i++) {
+          window.__PIKE_TEST__.setBotInput({
+            moveX: 0.4 * (s.boat.x < 340 ? 1 : 0),
+            moveY: (s.boss.y - s.boat.y) * 0.02,
+            fireTap: i % 4 === 0
+          });
           s = window.__PIKE_TEST__.step(2);
-          if (s.whirlpools.length > 0) sawWhirlpool = true;
-          if (s.tailWaves.length > 0) sawTailWave = true;
           if (s.boss.teaserDamageThisAppear > maxAppearDmg) maxAppearDmg = s.boss.teaserDamageThisAppear;
           if (s.stats.teaserTotalDamage > maxTotalDmg) maxTotalDmg = s.stats.teaserTotalDamage;
           if (s.boss.teaserHitsCapped) cappedSeen = true;
-          if (!shotTaken && s.boss.isTeaser && s.boss.state === 'strike' && s.whirlpools.length > 0 && s.tailWaves.length > 0) {
-            window.__PIKE_TEST__.renderNow();
-            shotTaken = true;
-            shotSnap = s;
-          }
-          if (!s.boss.isTeaser && i > 60) break;
+          if (!s.boss.isTeaser) break;
         }
-        if (!shotTaken) window.__PIKE_TEST__.renderNow();
-        return { sawWhirlpool, sawTailWave, maxAppearDmg, maxTotalDmg, cappedSeen, finalSnap: s, shotSnap, maxHp: s.boss.maxHp };
+        return { maxAppearDmg, maxTotalDmg, cappedSeen, maxHp: s.boss.maxHp };
       });
-      sampleInvariants(t2.shotSnap || t2.finalSnap, inv, 'teaser2-55pct');
       const t2AppearCap = t2.maxHp * 0.05;
       const t2TotalCap = t2.maxHp * 0.1;
-      assertCheck(
-        t2.sawWhirlpool && t2.sawTailWave,
-        'teaser2-hazards',
-        `whirlpool=${t2.sawWhirlpool}, tailWave=${t2.sawTailWave}`
-      );
       assertCheck(
         t2.maxAppearDmg <= t2AppearCap + 1e-6 && t2.maxTotalDmg <= t2TotalCap + 1e-6 && t2.cappedSeen,
         'teaser2-damage-cap-10pct-total',
         `appearDmg=${t2.maxAppearDmg.toFixed(1)}/${t2AppearCap.toFixed(1)}, totalDmg=${t2.maxTotalDmg.toFixed(1)}/${t2TotalCap.toFixed(1)}, capped=${t2.cappedSeen}`
       );
-      await saveShot(page, '04-teaser2-55pct-960x540.png');
 
       // Step frozen 55% -> 95% (sampling placement invariants along the way)
       const coveSnap = await page.evaluate(() => {
@@ -373,10 +406,47 @@ async function run() {
       await page.waitForTimeout(180);
       const bossSnap = await page.evaluate(() => window.__PIKE_TEST__.getState());
       sampleInvariants(bossSnap, inv, 'boss-100pct');
+      const parts = (bossSnap.boss.hitCircles || []).map((c) => c.part).join(',');
       assertCheck(
         bossSnap.rawMode === 'boss' && bossSnap.approachPct === 100 && bossSnap.coveX === 0 && bossSnap.boss.active && bossSnap.debugOverlay,
         'boss-100pct-dbg',
         `rawMode=${bossSnap.rawMode}, pct=${bossSnap.approachPct}, coveX=${bossSnap.coveX}, bossHp=${bossSnap.boss.hp}/${bossSnap.boss.maxHp}`
+      );
+      assertCheck(
+        parts === 'head,torso,tail',
+        'boss-multi-circle-hitbox',
+        `parts=${parts}`
+      );
+
+      // Verify #devPanel does not overlap #scoreText, #hudDiffBadge, or visible #bannerText on 960x540
+      const bossLayout = await page.evaluate(() => {
+        const rectOf = (sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const intersects = (a, b) => a && b && a.width > 0 && b.width > 0 && a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+        const devR = rectOf('#devPanel');
+        const diffR = rectOf('#hudDiffBadge');
+        const scoreR = rectOf('#scoreText');
+        const bannerWrap = document.getElementById('banner');
+        const bannerR = bannerWrap && !bannerWrap.classList.contains('hidden') ? rectOf('#bannerText') : null;
+        return {
+          devH: devR?.height || 0,
+          hitDiff: intersects(devR, diffR),
+          hitScore: intersects(devR, scoreR),
+          hitBanner: intersects(devR, bannerR),
+          devR,
+          diffR,
+          scoreR,
+          bannerR
+        };
+      });
+      assertCheck(
+        bossLayout.devH <= 36 && !bossLayout.hitDiff && !bossLayout.hitScore && !bossLayout.hitBanner,
+        'devpanel-no-overlap-960x540',
+        `devH=${bossLayout.devH.toFixed(1)}, hitDiff=${bossLayout.hitDiff}, hitScore=${bossLayout.hitScore}, hitBanner=${bossLayout.hitBanner}`
       );
       await saveShot(page, '06-boss-dbg-960x540.png');
 
@@ -421,6 +491,59 @@ async function run() {
         `mode=${blurRes.mode}, paused=${blurRes.paused}, pauseHidden=${blurRes.pauseHidden}`
       );
       await saveShot(page, '07-boss-freeze-step-960x540.png');
+
+      // Fast win & lose verification for #scoreText === #endScore === state.score and approachPct === 100 on boss lose
+      const winSync = await page.evaluate(() => {
+        const api = window.__PIKE_TEST__;
+        let s = api.startRun({ difficulty: 'easy', skipToBoss: true, god: true });
+        for (let i = 0; i < 600 && s.mode === 'playing'; i++) {
+          const ty = s.boss.isDeepDive ? 320 : s.boss.y;
+          api.setBotInput({
+            moveX: s.boat.x < 420 ? 0.6 : 0,
+            moveY: (ty - s.boat.y) * 0.03,
+            fireTap: i % 2 === 0,
+            specialTap: !s.boat.specialActive && s.boat.specialCharge >= 100,
+            fireHold: s.boat.specialActive
+          });
+          s = api.step(4);
+        }
+        return {
+          mode: s.mode,
+          score: s.score,
+          approachPct: s.approachPct,
+          hudScore: Number(document.getElementById('scoreText')?.textContent),
+          modalScore: Number(document.getElementById('endScore')?.textContent)
+        };
+      });
+      assertCheck(
+        winSync.mode === 'win' && winSync.score >= 1000 && winSync.hudScore === winSync.score && winSync.modalScore === winSync.score,
+        'victory-score-sync',
+        `mode=${winSync.mode}, state=${winSync.score}, hud=${winSync.hudScore}, modal=${winSync.modalScore}`
+      );
+
+      const loseSync = await page.evaluate(() => {
+        const api = window.__PIKE_TEST__;
+        let s = api.startRun({ difficulty: 'hard', skipToBoss: true, god: false });
+        for (let i = 0; i < 1200 && s.mode === 'playing'; i++) {
+          // Steer toward active boss to trigger a real boss-phase defeat
+          const tx = Math.min(500, s.boss.x);
+          api.setBotInput({ moveX: (tx - s.boat.x) * 0.02, moveY: (s.boss.y - s.boat.y) * 0.02 });
+          s = api.step(6);
+        }
+        return {
+          mode: s.mode,
+          approachPct: s.approachPct,
+          score: s.score,
+          hudScore: Number(document.getElementById('scoreText')?.textContent),
+          modalScore: Number(document.getElementById('endScore')?.textContent)
+        };
+      });
+      assertCheck(
+        loseSync.mode === 'lose' && loseSync.approachPct === 100 && loseSync.hudScore === loseSync.score && loseSync.modalScore === loseSync.score,
+        'lose-approachPct-and-score-sync',
+        `mode=${loseSync.mode}, pct=${loseSync.approachPct}, state=${loseSync.score}, hud=${loseSync.hudScore}, modal=${loseSync.modalScore}`
+      );
+
       await ctx.close();
     }
 
@@ -626,7 +749,8 @@ async function run() {
           const r = el.getBoundingClientRect();
           return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
         };
-        const intersects = (a, b) => a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const intersects = (a, b) =>
+          a && b && a.width > 0 && b.width > 0 && a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
         const selectors = [
           '#devPanel',
           '#approachProgressWrap',
@@ -648,19 +772,22 @@ async function run() {
             overflows.push({ selector: s, rect: r });
           }
         }
-        const devBtns = Array.from(document.querySelectorAll('#devPanel button')).map((el) => {
-          const r = el.getBoundingClientRect();
-          return { text: el.textContent?.trim(), left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
-        });
+        const devPanelRect = boxes['#devPanel'];
+        const diffRect = boxes['#hudDiffBadge'];
         const scoreRect = boxes['#scoreText'];
-        const overlappingDevBtns = devBtns.filter((b) => intersects(b, scoreRect));
+        const bannerEl = document.getElementById('banner');
+        const bannerRect = bannerEl && !bannerEl.classList.contains('hidden') ? rectOf('#bannerText') : null;
         return {
-          joystickBaseW: boxes['#joystickBase'] || rectOf('#joystickBase')?.width,
+          joystickBaseW: rectOf('#joystickBase')?.width,
           overflows,
-          devPanelOverlapsScore: overlappingDevBtns.length > 0,
-          overlappingDevBtns,
+          devPanelHeight: devPanelRect?.height || 0,
+          devPanelOverlapsScore: intersects(devPanelRect, scoreRect),
+          devPanelOverlapsDiff: intersects(devPanelRect, diffRect),
+          devPanelOverlapsBanner: intersects(devPanelRect, bannerRect),
           scoreRect,
-          devPanelRect: boxes['#devPanel']
+          diffRect,
+          bannerRect,
+          devPanelRect
         };
       }, { vw: cfg.width, vh: cfg.height });
 
@@ -680,21 +807,27 @@ async function run() {
           : layout.overflows.map((o) => `${o.selector}(${o.rect.left.toFixed(0)},${o.rect.top.toFixed(0)}..${o.rect.right.toFixed(0)},${o.rect.bottom.toFixed(0)})`).join('; '),
         'fail'
       );
-      if (layout.devPanelOverlapsScore) {
+      const anyDevOverlap =
+        layout.devPanelHeight > 36 ||
+        layout.devPanelOverlapsScore ||
+        layout.devPanelOverlapsDiff ||
+        layout.devPanelOverlapsBanner;
+      if (anyDevOverlap) {
         layoutIssues.push({
           viewport: `${cfg.width}x${cfg.height}`,
-          type: 'devPanel-overlaps-score',
+          type: 'devPanel-overlap-or-wrap',
+          devPanelHeight: layout.devPanelHeight,
+          devPanelRect: layout.devPanelRect,
+          diffRect: layout.diffRect,
           scoreRect: layout.scoreRect,
-          overlappingDevBtns: layout.overlappingDevBtns
+          bannerRect: layout.bannerRect
         });
       }
       assertCheck(
-        !layout.devPanelOverlapsScore,
-        `devpanel-no-score-overlap-${cfg.width}x${cfg.height}`,
-        layout.devPanelOverlapsScore
-          ? `overlaps: ${layout.overlappingDevBtns.map((b) => b.text).join(', ')} (score=${Math.round(layout.scoreRect.left)}..${Math.round(layout.scoreRect.right)},y=${Math.round(layout.scoreRect.top)}..${Math.round(layout.scoreRect.bottom)})`
-          : 'no overlap',
-        'warn'
+        !anyDevOverlap,
+        `devpanel-no-overlap-${cfg.width}x${cfg.height}`,
+        `h=${layout.devPanelHeight.toFixed(1)}, hitDiff=${layout.devPanelOverlapsDiff}, hitScore=${layout.devPanelOverlapsScore}, hitBanner=${layout.devPanelOverlapsBanner}, dev=(${layout.devPanelRect?.left.toFixed(0)}..${layout.devPanelRect?.right.toFixed(0)},y=${layout.devPanelRect?.top.toFixed(0)}..${layout.devPanelRect?.bottom.toFixed(0)}), diffRight=${layout.diffRect?.right.toFixed(0)}, bannerTop=${layout.bannerRect?.top.toFixed(0)}`,
+        'fail'
       );
       await saveShot(page, cfg.shot);
       await ctx.close();

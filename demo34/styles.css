@@ -1238,8 +1238,12 @@ canvas {
   align-items: center;
   gap: 4px;
   max-width: calc(100% - 20px);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-start;
+}
+
+.demo-frame.has-dev-panel .stage-banner {
+  top: 86px;
 }
 
 .dev-pill-btn,
@@ -1252,6 +1256,8 @@ canvas {
   font-weight: 900;
   letter-spacing: 0.02em;
   line-height: 1.1;
+  white-space: nowrap;
+  flex-shrink: 0;
   background: rgba(2, 12, 20, 0.82);
   color: #e2e8f0;
   border: 1px solid rgba(148, 163, 184, 0.45);
@@ -1291,9 +1297,16 @@ canvas {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  pointer-events: none;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  justify-content: flex-start;
+  pointer-events: auto;
+  min-width: 0;
+}
+
+.dev-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .dev-toast {
@@ -1356,13 +1369,27 @@ canvas {
   .dev-panel {
     top: calc(max(5px, var(--safe-top)) + 40px);
     right: max(6px, var(--safe-right));
-    max-width: calc(100% - 175px);
+    gap: 3px;
+    max-width: calc(100% - 332px);
+  }
+
+  .dev-toolbar {
+    gap: 3px;
   }
 
   .dev-pill-btn,
   .dev-btn {
-    padding: 3px 6px;
-    font-size: 0.58rem;
+    padding: 2px 5px;
+    font-size: 0.54rem;
+  }
+
+  .demo-frame.has-dev-panel .stage-banner {
+    top: calc(max(5px, var(--safe-top)) + 68px);
+  }
+
+  .stage-banner-text {
+    padding: 4px 12px;
+    font-size: 0.78rem;
   }
 
   .dev-toast {
@@ -1418,6 +1445,16 @@ canvas {
 
   .diff-btn-meta {
     font-size: 0.54rem;
+  }
+}
+
+@media (max-width: 600px), (max-height: 340px) {
+  .dev-panel {
+    max-width: calc(100% - 278px);
+  }
+
+  .demo-frame.has-dev-panel .stage-banner {
+    top: calc(max(5px, var(--safe-top)) + 74px);
   }
 }
 
