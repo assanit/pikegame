@@ -1,0 +1,13 @@
+{
+  "name": "demo34-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:smoke": "node smoke.mjs",
+    "test:bot": "node bot.mjs",
+    "test:all": "npm run test:smoke && npm run test:bot"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

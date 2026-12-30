@@ -1,0 +1,98 @@
+name: demo34 Automated Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'demo34/**'
+      - '.github/workflows/demo34-test.yml'
+  pull_request:
+    paths:
+      - 'demo34/**'
+      - '.github/workflows/demo34-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: demo34/tests/package-lock.json
+
+      - name: Install test dependencies
+        working-directory: demo34/tests
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: demo34/tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Check JavaScript syntax
+        working-directory: demo34/tests
+        run: node --check ../demo.js && node --check server.mjs && node --check smoke.mjs && node --check bot.mjs
+
+      - name: Run smoke, touch, and layout tests
+        working-directory: demo34/tests
+        run: npm run test:smoke
+
+      - name: Run autopilot bot balance suite
+        working-directory: demo34/tests
+        run: npm run test:bot
+
+      - name: Upload test artifacts (PNG + JSON)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo34-test-artifacts
+          path: demo34/tests/artifacts/
+          retention-days: 14
+
+      - name: Write Markdown step summary
+        if: always()
+        working-directory: demo34/tests
+        run: |
+          node -e '
+            const fs = require("fs");
+            const lines = ["## demo34 Test Summary", ""];
+            if (fs.existsSync("artifacts/smoke-report.json")) {
+              const s = JSON.parse(fs.readFileSync("artifacts/smoke-report.json", "utf8"));
+              lines.push("### Smoke Suite");
+              lines.push(`- **Pass:** ${s.counts.pass} | **Warn:** ${s.counts.warn} | **Fail:** ${s.counts.fail}`);
+              lines.push(`- **Console/Page Errors:** ${s.errors.length} | **HTTP >= 400:** ${s.httpErrors.length}`);
+              const nonPass = s.checks.filter((c) => c.status !== "pass");
+              if (nonPass.length) {
+                lines.push("", "| Status | Check | Detail |", "| --- | --- | --- |");
+                for (const c of nonPass) {
+                  lines.push(`| ${c.status.toUpperCase()} | ${c.name} | ${String(c.detail || "").replaceAll("|", "\\|")} |`);
+                }
+              }
+              lines.push("");
+            } else {
+              lines.push("### Smoke Suite", "- Report not found.", "");
+            }
+            if (fs.existsSync("artifacts/bot-report.json")) {
+              const b = JSON.parse(fs.readFileSync("artifacts/bot-report.json", "utf8"));
+              lines.push("### Autopilot Bot");
+              lines.push("| Difficulty | Mode | Runs | Win% | Lose% | Timeout% | Avg s | Min–Max s | Avg Win HP / Armor | Max Teaser % |");
+              lines.push("| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: |");
+              for (const row of b.summary) {
+                lines.push(`| ${row.difficulty} | ${row.runType} | ${row.runs} | ${row.winRate}% | ${row.loseRate}% | ${row.timeoutRate}% | ${row.avgDurationSec} | ${row.minDurationSec}–${row.maxDurationSec} | ${row.avgWinHp} / ${row.avgWinArmor} | ${row.maxTeaserDmgPct}% |`);
+              }
+              lines.push("", `**Death causes:** ${JSON.stringify(b.deathCauses)}`);
+              lines.push(`**Integrity errors:** ${b.integrityErrors.length}`);
+            } else {
+              lines.push("### Autopilot Bot", "- Report not found.");
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
