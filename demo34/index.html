@@ -27,11 +27,25 @@
               <span id="specialHudText" class="special-hud-text">СПЕЦ 0%</span>
             </div>
             <div id="demoBadge" class="demo-badge">demo34</div>
+            <div id="hudDiffBadge" class="hud-diff-badge">Рибалка</div>
           </div>
         </div>
 
         <div id="hudCenter" class="hud-center">
-          <div id="bossBarWrap" class="boss-bar-wrap">
+          <div id="approachProgressWrap" class="approach-progress-wrap hidden">
+            <div class="approach-bar-labels">
+              <span>РІВЕНЬ 1</span>
+              <span id="approachPct" class="approach-pct">0%</span>
+              <span class="approach-pike-mark" aria-hidden="true">🐟</span>
+            </div>
+            <div class="approach-track">
+              <div id="approachFill" class="approach-fill" style="width:0%"></div>
+              <div class="approach-tick approach-tick-1" style="left:20%"></div>
+              <div class="approach-tick approach-tick-2" style="left:55%"></div>
+              <div id="approachBoatMark" class="approach-boat-mark" style="left:0%">🛶</div>
+            </div>
+          </div>
+          <div id="bossBarWrap" class="boss-bar-wrap hidden">
             <div class="boss-bar-labels">
               <span>МЕГАЩУКА</span>
               <span id="bossPhaseTag" class="boss-phase-tag">ФАЗА 1</span>
@@ -52,6 +66,21 @@
           <button id="btnPause" type="button" title="Пауза" aria-label="Пауза" class="btn-icon btn-pause-icon hidden">❚❚</button>
         </div>
       </div>
+
+      <!-- Collapsible DEV Test Panel (visible only when testMode is ON) -->
+      <div id="devPanel" class="dev-panel hidden">
+        <button id="btnDevToggle" type="button" class="dev-pill-btn">TEST</button>
+        <div id="devToolbar" class="dev-toolbar">
+          <button id="btnDevGod" type="button" class="dev-btn">GOD</button>
+          <button id="btnDevFreeze" type="button" class="dev-btn">FREEZE</button>
+          <button id="btnDevStep" type="button" class="dev-btn" disabled>STEP</button>
+          <button id="btnDevSnap" type="button" class="dev-btn">SNAP</button>
+          <button id="btnDevDbg" type="button" class="dev-btn">DBG</button>
+          <button id="btnDevTeaser" type="button" class="dev-btn">→ ДРАЖ</button>
+          <button id="btnDevBoss" type="button" class="dev-btn">→ БОС</button>
+        </div>
+      </div>
+      <div id="devToast" class="dev-toast hidden" role="status" aria-live="polite">PNG збережено</div>
 
       <!-- Bottom Right Touch Controls (Left half completely free for boat steering) -->
       <div id="bottomControls" class="bottom-controls hidden">
@@ -87,13 +116,33 @@
       <!-- Start Overlay (over live animated river preview) -->
       <div id="startOverlay" class="modal-overlay start-overlay">
         <div class="start-card">
-          <div class="start-pill">ГОРИЗОНТАЛЬНЕ 3/4 ДЕМО • Рибалка (580 HP)</div>
-          <h1 class="start-title">МЕГА<span class="start-accent">ЩУКА</span></h1>
-          <div class="start-controls-hint">
-            <div>📱 <b>Телефон:</b> лівий палець — човен • праворуч — широка зона «ВОГОНЬ» (1 тап = 1 куля, утримання на «Картечі») • зліва від неї «РИВОК!» (щит-хвиля + буст) • зверху «СПЕЦ»</div>
-            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — перезарядка • E — «Картеч» • Пробіл / Shift — щит-хвиля + буст • P / Esc — пауза</div>
+          <div class="start-top-row">
+            <div id="startPill" class="start-pill">РІВЕНЬ 1 • 3/4 ДЕМО • Рибалка (580 HP)</div>
+            <button id="btnMenuTestToggle" type="button" class="btn-test-toggle" aria-pressed="false">TEST: OFF</button>
           </div>
-          <button id="btnStart" type="button" class="btn-primary">▶ ПОЧАТИ БІЙ</button>
+          <h1 class="start-title">МЕГА<span class="start-accent">ЩУКА</span></h1>
+          <div id="difficultyPicker" class="difficulty-picker" role="group" aria-label="Рівень складності">
+            <button type="button" class="diff-btn" data-difficulty="easy">
+              <span class="diff-btn-name">Новачок</span>
+              <span class="diff-btn-meta">6 HP • 360 бос</span>
+            </button>
+            <button type="button" class="diff-btn is-active" data-difficulty="normal">
+              <span class="diff-btn-name">Рибалка</span>
+              <span class="diff-btn-meta">5 HP • 580 бос</span>
+            </button>
+            <button type="button" class="diff-btn" data-difficulty="hard">
+              <span class="diff-btn-name">Хижак</span>
+              <span class="diff-btn-meta diff-btn-meta-armor">4 HP • +2 броня • без телеграфів</span>
+            </button>
+          </div>
+          <div class="start-actions-row">
+            <button id="btnStart" type="button" class="btn-primary">▶ ПОЧАТИ РІВЕНЬ 1</button>
+            <button id="btnStartBossDirect" type="button" class="btn-boss-direct">⚔ ОДРАЗУ ДО БОСА</button>
+          </div>
+          <div class="start-controls-hint">
+            <div>📱 <b>Телефон:</b> ліворуч — човен • праворуч — «ВОГОНЬ» (утримання на «Картечі»), «РИВОК!» (щит-хвиля + буст), «СПЕЦ»</div>
+            <div>💻 <b>ПК:</b> WASD / стрілки • ЛКМ — постріл • R — заряд • E — «Картеч» • Пробіл / Shift — ривок • P / Esc — пауза</div>
+          </div>
         </div>
       </div>
 
@@ -101,8 +150,10 @@
       <div id="pauseOverlay" class="modal-overlay pause-overlay hidden">
         <div class="pause-card">
           <h2 class="pause-title">ПАУЗА</h2>
+          <div id="pauseDiffBadge" class="pause-diff-badge">Складність: Рибалка</div>
           <button id="btnResume" type="button" class="btn-resume">▶ ПРОДОВЖИТИ</button>
           <button id="btnRestartPause" type="button" class="btn-secondary">↻ ПОЧАТИ ЗНОВУ</button>
+          <button id="btnMenuPause" type="button" class="btn-menu-link">На головну</button>
         </div>
       </div>
 
@@ -124,7 +175,8 @@
               <div id="endKills" class="stat-value stat-value-kills">0</div>
             </div>
           </div>
-          <button id="btnRestartEnd" type="button" class="btn-primary">↻ ЩЕ РАЗ БОС</button>
+          <button id="btnRestartEnd" type="button" class="btn-primary">↻ ГРАТИ ЗНОВУ</button>
+          <button id="btnMenuEnd" type="button" class="btn-menu-link">На головну</button>
         </div>
       </div>
     </div>

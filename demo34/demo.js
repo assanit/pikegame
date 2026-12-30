@@ -26,6 +26,71 @@ function getRiverBottomY(x) {
   return 510 - k * 102;
 }
 
+function getRiverSpan(x = W * 0.5) {
+  const top = getRiverTopY(x);
+  const bottom = getRiverBottomY(x);
+  return {
+    top,
+    bottom,
+    height: bottom - top,
+    mid: (top + bottom) * 0.5
+  };
+}
+
+const DEFAULT_DIFFICULTY = 'normal';
+const DIFFICULTY_STORAGE_KEY = 'demo34_difficulty';
+const TEST_MODE_STORAGE_KEY = 'demo34_test_mode';
+
+const DIFFICULTIES = {
+  easy: {
+    key: 'easy',
+    label: 'Новачок',
+    boatMaxHp: 6,
+    maxArmor: 0,
+    bossHp: 360,
+    enemyHp: { perch: 10, pike: 20, spitter: 30, torpedo: 10 },
+    speedMult: 0.88,
+    spawnRateMult: 0.85,
+    stunDur: 1.8,
+    stunDmgMult: 1.35,
+    noTelegraphs: false
+  },
+  normal: {
+    key: 'normal',
+    label: 'Рибалка',
+    boatMaxHp: 5,
+    maxArmor: 0,
+    bossHp: 580,
+    enemyHp: { perch: 20, pike: 30, spitter: 40, torpedo: 20 },
+    speedMult: 1.0,
+    spawnRateMult: 1.0,
+    stunDur: 1.45,
+    stunDmgMult: 1.25,
+    noTelegraphs: false
+  },
+  hard: {
+    key: 'hard',
+    label: 'Хижак',
+    boatMaxHp: 4,
+    maxArmor: 2,
+    bossHp: 720,
+    enemyHp: { perch: 30, pike: 40, spitter: 60, torpedo: 30 },
+    speedMult: 1.15,
+    spawnRateMult: 1.18,
+    stunDur: 1.15,
+    stunDmgMult: 1.2,
+    noTelegraphs: true
+  }
+};
+
+function getDifficultyConfig(key = state.difficulty) {
+  return DIFFICULTIES[key] || DIFFICULTIES[DEFAULT_DIFFICULTY];
+}
+
+function isHardMode() {
+  return state.difficulty === 'hard';
+}
+
 const BOAT_CFG = {
   maxHp: 5,
   maxArmor: 2,
@@ -127,6 +192,10 @@ const BOSS_CFG = {
   ambushTrackDur: 1.35,
   ambushTrackDurP3: 1.05,
   ambushLockDur: 0.6,
+  hardDivePlungeDur: 0.46,
+  hardAmbushTrackDur: 0.92,
+  hardAmbushTrackDurP3: 0.74,
+  hardAmbushLockDur: 0.24,
   breachDur: 0.58,
   breachJumpDur: 0.88,
   breachJumpHeight: 116,
@@ -139,6 +208,71 @@ const BOSS_CFG = {
   summonDur: 1.25,
   diveDmgMult: 0.25,
   diveHitRadius: 44
+};
+
+const LEVEL1_PACE = {
+  approachDuration: 65,
+  teaserDamageCapPerAppear: 0.05,
+  teaserTotalDamageCap: 0.10,
+  minSafeCorridorPx: 112,
+  flowSpeedMultStart: 0.85,
+  flowSpeedMultEnd: 1.55,
+  flowSpeedMultCalmTension: 1.75,
+  warmupEnd: 0.20,
+  teaser1End: 0.30,
+  rapidsEnd: 0.55,
+  teaser2End: 0.68,
+  breatherStart: 0.855,
+  onslaughtEnd: 0.90,
+  guaranteedSpecialPct: 0.15,
+  teaser1: {
+    triggerPct: 0.20,
+    duration: 7.0,
+    enterDur: 1.25,
+    windupDur: 1.15,
+    strikeDur: 2.8,
+    diveDur: 1.8,
+    zoneHeightFrac: 0.25,
+    whirlpoolCount: 1,
+    tailWaveCount: 2,
+    tailWaveInterval: 1.05,
+    spawnSuppressMult: 2.6
+  },
+  teaser2: {
+    triggerPct: 0.55,
+    duration: 8.0,
+    enterDur: 1.15,
+    windupDur: 1.1,
+    strikeDur: 3.95,
+    diveDur: 1.8,
+    zoneHeightFrac: 0.50,
+    whirlpoolCount: 2,
+    tailWaveCount: 2,
+    tailWaveInterval: 1.25,
+    spawnSuppressMult: 1.9
+  },
+  whirlpool: {
+    radiusFrac: 0.125,
+    aspectX: 1.38,
+    eyeFrac: 0.34,
+    telegraphDur: 0.8,
+    activeDur: 5.4,
+    fadeDur: 0.55,
+    driftSpeed: 46,
+    pullStrength: 175,
+    swirlRatio: 0.26,
+    swirlSpeed: 4.8,
+    hardMinBoatDist: 165
+  },
+  tailWave: {
+    telegraphDur: 0.55,
+    speed: 315,
+    width: 64,
+    life: 4.2
+  },
+  calmShadow: {
+    hardFinalShadowSec: 0.24
+  }
 };
 
 const ENEMY_CFG = {
@@ -479,6 +613,12 @@ const armorBar = document.getElementById('armorBar');
 const ammoBar = document.getElementById('ammoBar');
 const specialHudBar = document.getElementById('specialHudBar');
 const specialHudText = document.getElementById('specialHudText');
+const hudDiffBadge = document.getElementById('hudDiffBadge');
+const approachProgressWrap = document.getElementById('approachProgressWrap');
+const approachPct = document.getElementById('approachPct');
+const approachFill = document.getElementById('approachFill');
+const approachBoatMark = document.getElementById('approachBoatMark');
+const bossBarWrap = document.getElementById('bossBarWrap');
 const bossPhaseTag = document.getElementById('bossPhaseTag');
 const bossHpFill = document.getElementById('bossHpFill');
 const scoreText = document.getElementById('scoreText');
@@ -486,6 +626,17 @@ const btnRestartQuick = document.getElementById('btnRestartQuick');
 const btnFullscreen = document.getElementById('btnFullscreen');
 const btnMute = document.getElementById('btnMute');
 const btnPause = document.getElementById('btnPause');
+const devPanel = document.getElementById('devPanel');
+const btnDevToggle = document.getElementById('btnDevToggle');
+const devToolbar = document.getElementById('devToolbar');
+const btnDevGod = document.getElementById('btnDevGod');
+const btnDevFreeze = document.getElementById('btnDevFreeze');
+const btnDevStep = document.getElementById('btnDevStep');
+const btnDevSnap = document.getElementById('btnDevSnap');
+const btnDevDbg = document.getElementById('btnDevDbg');
+const btnDevTeaser = document.getElementById('btnDevTeaser');
+const btnDevBoss = document.getElementById('btnDevBoss');
+const devToast = document.getElementById('devToast');
 const bottomControls = document.getElementById('bottomControls');
 const fireZone = document.getElementById('fireZone');
 const btnReload = document.getElementById('btnReload');
@@ -498,10 +649,16 @@ const btnFire = document.getElementById('btnFire');
 const banner = document.getElementById('banner');
 const bannerText = document.getElementById('bannerText');
 const startOverlay = document.getElementById('startOverlay');
+const startPill = document.getElementById('startPill');
+const btnMenuTestToggle = document.getElementById('btnMenuTestToggle');
+const difficultyPicker = document.getElementById('difficultyPicker');
 const btnStart = document.getElementById('btnStart');
+const btnStartBossDirect = document.getElementById('btnStartBossDirect');
 const pauseOverlay = document.getElementById('pauseOverlay');
+const pauseDiffBadge = document.getElementById('pauseDiffBadge');
 const btnResume = document.getElementById('btnResume');
 const btnRestartPause = document.getElementById('btnRestartPause');
+const btnMenuPause = document.getElementById('btnMenuPause');
 const endOverlay = document.getElementById('endOverlay');
 const endEmoji = document.getElementById('endEmoji');
 const endTitle = document.getElementById('endTitle');
@@ -509,6 +666,7 @@ const endSubtitle = document.getElementById('endSubtitle');
 const endScore = document.getElementById('endScore');
 const endKills = document.getElementById('endKills');
 const btnRestartEnd = document.getElementById('btnRestartEnd');
+const btnMenuEnd = document.getElementById('btnMenuEnd');
 
 // Fullscreen icons
 const FS_EXPAND_SVG =
@@ -599,17 +757,119 @@ const foregroundSheen = Array.from({ length: 18 }, (_, i) => ({
 
 let nextShotId = 0;
 
+function loadSavedDifficulty() {
+  try {
+    const raw = localStorage.getItem(DIFFICULTY_STORAGE_KEY);
+    if (raw && DIFFICULTIES[raw]) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_DIFFICULTY;
+}
+
+function saveDifficulty(key) {
+  try {
+    localStorage.setItem(DIFFICULTY_STORAGE_KEY, key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadInitialTestMode() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const paramVal = params.get('test');
+    if (paramVal === '1') {
+      localStorage.setItem(TEST_MODE_STORAGE_KEY, '1');
+      return true;
+    }
+    if (paramVal === '0') {
+      localStorage.setItem(TEST_MODE_STORAGE_KEY, '0');
+      return false;
+    }
+    return localStorage.getItem(TEST_MODE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveTestMode(enabled) {
+  try {
+    localStorage.setItem(TEST_MODE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const dev = {
+  enabled: false,
+  panelOpen: true,
+  god: false,
+  frozen: false,
+  stepQueue: 0,
+  debugOverlay: false,
+  toastTimer: null
+};
+
+const dbgWaterLines = [];
+
+function createTeaserState() {
+  return {
+    active: false,
+    which: 0,
+    phase: 'enter', // enter | windup | strike | dive
+    phaseT: 0,
+    elapsed: 0,
+    x: W + 150,
+    y: getRiverSpan(BOSS_CFG.homeX).mid,
+    diveSurfaceY: getRiverSpan(BOSS_CFG.homeX).mid,
+    depth: 0,
+    submerge: 0.56,
+    tilt: 0,
+    scale: 1,
+    animTime: 0,
+    hurtFlash: 0,
+    spriteKey: 'bossSmug',
+    damageTakenThisAppear: 0,
+    capReachedPopupShown: false,
+    whirlpoolsSpawned: false,
+    tailWavesSpawned: 0,
+    tailWaveTimer: 0,
+    singleLaneY: getRiverSpan(BOSS_CFG.homeX).mid
+  };
+}
+
+function createApproachState() {
+  const span = getRiverSpan(BOSS_CFG.homeX);
+  return {
+    elapsed: 0,
+    progress: 0,
+    guaranteedSpecialDropped: false,
+    breatherPickupDropped: false,
+    breatherBannerShown: false,
+    calmBannerShown: false,
+    teaser1Triggered: false,
+    teaser2Triggered: false,
+    teaserTotalDamage: 0,
+    calmShadowX: W + 140,
+    calmShadowY: span.mid,
+    calmBubbleTimer: 0,
+    teaser: createTeaserState()
+  };
+}
+
 function createBoat() {
+  const diff = getDifficultyConfig();
   return {
     x: BOAT_CFG.startX,
     y: BOAT_CFG.startY,
     vx: 0,
     vy: 0,
     tilt: 0,
-    hp: BOAT_CFG.maxHp,
-    maxHp: BOAT_CFG.maxHp,
+    hp: diff.boatMaxHp,
+    maxHp: diff.boatMaxHp,
     armor: 0,
-    maxArmor: BOAT_CFG.maxArmor,
+    maxArmor: diff.maxArmor,
     invuln: 0,
     ammo: WEAPON.magSize,
     reloading: false,
@@ -628,17 +888,20 @@ function createBoat() {
 }
 
 function createBoss() {
+  const diff = getDifficultyConfig();
   return {
     active: true,
     x: BOSS_CFG.homeX,
     y: BOSS_CFG.homeY,
-    hp: BOSS_CFG.maxHp,
-    maxHp: BOSS_CFG.maxHp,
+    hp: diff.bossHp,
+    maxHp: diff.bossHp,
     phase: 1,
     // stalk | surface_taunt | wave_volley | lunge_warn | lunge_dash | dive_approach | breach_jump | stun
     state: 'stalk',
     diveSub: 'plunge', // plunge | track | lock
     diveSurfaceY: BOSS_CFG.homeY,
+    diveRemainingSec: 0,
+    hardLungeAlignT: 0,
     stateT: 0,
     animTime: 0,
     didSummon: false,
@@ -673,7 +936,9 @@ function getBossHitInfo() {
 const isCoarsePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)').matches : false;
 
 const state = {
-  mode: 'title', // title | boss | victory | gameover
+  mode: 'title', // title | approach | boss | victory | gameover
+  lastStartMode: 'approach',
+  difficulty: loadSavedDifficulty(),
   paused: false,
   isTouch: isCoarsePointer,
   time: 0,
@@ -691,8 +956,11 @@ const state = {
   obstacleSpawnTimer: 3.1,
   healSpawnTimer: 4.5,
   specialSpawnTimer: 5.5,
-  boat: createBoat(),
-  boss: createBoss(),
+  boat: null,
+  boss: null,
+  approach: createApproachState(),
+  whirlpools: [],
+  tailWaves: [],
   bullets: [],
   enemyBullets: [],
   enemies: [],
@@ -704,6 +972,12 @@ const state = {
   shells: [],
   popups: []
 };
+state.boat = createBoat();
+state.boss = createBoss();
+
+function isGameplayMode() {
+  return state.mode === 'approach' || state.mode === 'boss';
+}
 
 function resetInput() {
   for (const k of Object.keys(keys)) delete keys[k];
@@ -740,7 +1014,7 @@ function hideBanner() {
   banner.classList.add('hidden');
 }
 
-function resetMatch(mode = 'boss') {
+function resetMatch(mode = 'approach') {
   state.mode = mode;
   state.paused = false;
   state.score = 0;
@@ -752,12 +1026,16 @@ function resetMatch(mode = 'boss') {
   state.specialActive = false;
   state.specialAmmo = 0;
   state.specialWasReady = false;
-  state.enemySpawnTimer = 2.0;
-  state.obstacleSpawnTimer = 3.2;
-  state.healSpawnTimer = 4.8;
-  state.specialSpawnTimer = 5.4;
+  state.enemySpawnTimer = mode === 'approach' ? 1.4 : 2.0;
+  state.obstacleSpawnTimer = mode === 'approach' ? 2.4 : 3.2;
+  state.healSpawnTimer = 5.4;
+  state.specialSpawnTimer = 6.0;
+  state.approach = createApproachState();
+  state.whirlpools = [];
+  state.tailWaves = [];
   state.boat = createBoat();
   state.boss = createBoss();
+  state.boss.active = mode === 'boss' || mode === 'title';
   state.bullets = [];
   state.enemyBullets = [];
   state.enemies = [];
@@ -768,19 +1046,69 @@ function resetMatch(mode = 'boss') {
   state.shieldWaves = [];
   state.shells = [];
   state.popups = [];
+  dev.frozen = false;
+  dev.stepQueue = 0;
   hideBanner();
   resetInput();
   clearButtonStates();
+  syncDifficultyUI();
+  syncUI();
+  updateHUD();
+  syncDevUI();
+  lastTs = performance.now();
+}
+
+function startLevel1() {
+  SFX.init();
+  state.lastStartMode = 'approach';
+  resetMatch('approach');
+  showBanner('РІВЕНЬ 1: ПРОРВИСЬ ДО МЕГАЩУКИ!', 2.3);
+}
+
+function startBossDirect() {
+  SFX.init();
+  state.lastStartMode = 'boss';
+  resetMatch('boss');
+  SFX.roar();
+  spawnSplash(state.boss.x, state.boss.y + 42, 24, 180, '#dcf7ff', 5.5);
+  showBanner(`БІЙ З МЕГАЩУКОЮ! ${state.boss.maxHp} HP`, 2.2);
+}
+
+function startBattle() {
+  if (state.lastStartMode === 'boss') startBossDirect();
+  else startLevel1();
+}
+
+function enterBossBattleFromApproach() {
+  const carriedDmg = Math.min(
+    state.boss.maxHp * LEVEL1_PACE.teaserTotalDamageCap,
+    state.approach.teaserTotalDamage
+  );
+  state.mode = 'boss';
+  state.whirlpools = [];
+  state.tailWaves = [];
+  state.enemies = [];
+  state.enemyBullets = [];
+  state.obstacles = [];
+  state.approach.teaser.active = false;
+  state.approach.progress = 1;
+  state.approach.elapsed = LEVEL1_PACE.approachDuration;
+  state.boss = createBoss();
+  state.boss.active = true;
+  state.boss.hp = Math.max(1, Math.round(state.boss.maxHp - carriedDmg));
+  state.enemySpawnTimer = 2.6;
+  state.obstacleSpawnTimer = 3.6;
+  SFX.roar();
+  spawnSplash(state.boss.x, state.boss.y + 42, 28, 195, '#dcf7ff', 5.8);
+  spawnRipple(state.boss.x, state.boss.y + 16, 18, 118, 'rgba(224,247,255,0.88)', 4);
+  showBanner(`МЕГАЩУКА! ${state.boss.hp} / ${state.boss.maxHp} HP`, 2.3);
   syncUI();
   updateHUD();
 }
 
-function startBattle() {
-  SFX.init();
-  resetMatch('boss');
-  SFX.roar();
-  spawnSplash(state.boss.x, state.boss.y + 42, 24, 180, '#dcf7ff', 5.5);
-  showBanner('БІЙ З МЕГАЩУКОЮ! 580 HP', 2.2);
+function returnToMenu() {
+  SFX.suspend();
+  resetMatch('title');
 }
 
 function endBattle(victory) {
@@ -848,8 +1176,185 @@ function addSpecialCharge(amount) {
 // =========================================================================
 // HUD & UI SYNC
 // =========================================================================
+function syncDifficultyUI() {
+  const diff = getDifficultyConfig();
+  difficultyPicker.querySelectorAll('[data-difficulty]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.difficulty === diff.key);
+  });
+  startPill.textContent = `РІВЕНЬ 1 • 3/4 ДЕМО • ${diff.label} (${diff.bossHp} HP)`;
+  hudDiffBadge.textContent = diff.label;
+  hudDiffBadge.classList.toggle('is-hard', diff.key === 'hard');
+  pauseDiffBadge.textContent = `Складність: ${diff.label}`;
+}
+
+function setDifficulty(key) {
+  if (!DIFFICULTIES[key]) return;
+  state.difficulty = key;
+  saveDifficulty(key);
+  if (state.mode === 'title') {
+    state.boat = createBoat();
+    state.boss = createBoss();
+    state.boss.active = true;
+  }
+  syncDifficultyUI();
+  updateHUD();
+}
+
+function showDevToast(text = 'PNG збережено', durMs = 1800) {
+  devToast.textContent = text;
+  devToast.classList.remove('hidden');
+  if (dev.toastTimer) clearTimeout(dev.toastTimer);
+  dev.toastTimer = setTimeout(() => {
+    devToast.classList.add('hidden');
+    dev.toastTimer = null;
+  }, durMs);
+}
+
+function syncDevUI() {
+  btnMenuTestToggle.textContent = dev.enabled ? 'TEST: ON' : 'TEST: OFF';
+  btnMenuTestToggle.classList.toggle('is-on', dev.enabled);
+  btnMenuTestToggle.setAttribute('aria-pressed', dev.enabled ? 'true' : 'false');
+
+  devPanel.classList.toggle('hidden', !dev.enabled);
+  devToolbar.classList.toggle('hidden', !dev.panelOpen);
+
+  btnDevGod.classList.toggle('is-active-warn', dev.god);
+  btnDevFreeze.classList.toggle('is-active-warn', dev.frozen);
+  btnDevStep.disabled = !dev.frozen;
+  btnDevDbg.classList.toggle('is-active', dev.debugOverlay);
+}
+
+function setTestMode(enabled) {
+  dev.enabled = Boolean(enabled);
+  saveTestMode(dev.enabled);
+  if (!dev.enabled) {
+    dev.frozen = false;
+    dev.stepQueue = 0;
+    dev.god = false;
+    dev.debugOverlay = false;
+    resetInput();
+    btnFire.classList.remove('is-pressed');
+    btnDash.classList.remove('is-pressed');
+    btnSpecial.classList.remove('is-pressed');
+    lastTs = performance.now();
+  }
+  syncDevUI();
+}
+
+function captureSnapshot() {
+  render();
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const name = `demo34-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.png`;
+
+  const triggerDownload = (url, isBlobUrl) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    if (isBlobUrl) {
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+    showDevToast('PNG збережено');
+  };
+
+  if (typeof canvas.toBlob === 'function') {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        triggerDownload(URL.createObjectURL(blob), true);
+      } else {
+        triggerDownload(canvas.toDataURL('image/png'), false);
+      }
+    }, 'image/png');
+  } else {
+    triggerDownload(canvas.toDataURL('image/png'), false);
+  }
+}
+
+function devJumpToTeaser() {
+  if (state.mode !== 'approach') {
+    resetMatch('approach');
+  }
+  dev.frozen = false;
+  dev.stepQueue = 0;
+  state.whirlpools = [];
+  state.tailWaves = [];
+  state.enemyBullets = [];
+  state.approach.teaser.active = false;
+  state.approach.guaranteedSpecialDropped = true;
+
+  const p = state.approach.progress;
+  if (p < 0.19) {
+    state.approach.progress = LEVEL1_PACE.teaser1.triggerPct;
+    state.approach.elapsed = LEVEL1_PACE.approachDuration * state.approach.progress;
+    state.approach.teaser1Triggered = true;
+    state.approach.teaser2Triggered = false;
+    startTeaser(1);
+  } else if (p < 0.54) {
+    state.approach.progress = LEVEL1_PACE.teaser2.triggerPct;
+    state.approach.elapsed = LEVEL1_PACE.approachDuration * state.approach.progress;
+    state.approach.teaser1Triggered = true;
+    state.approach.teaser2Triggered = true;
+    startTeaser(2);
+  } else {
+    state.approach.progress = LEVEL1_PACE.teaser1.triggerPct;
+    state.approach.elapsed = LEVEL1_PACE.approachDuration * state.approach.progress;
+    state.approach.teaser1Triggered = true;
+    state.approach.teaser2Triggered = false;
+    startTeaser(1);
+  }
+  syncUI();
+  updateHUD();
+  syncDevUI();
+  lastTs = performance.now();
+}
+
+function devJumpToBoss() {
+  dev.frozen = false;
+  dev.stepQueue = 0;
+  if (state.mode === 'approach') {
+    state.approach.progress = 1;
+    state.approach.elapsed = LEVEL1_PACE.approachDuration;
+    enterBossBattleFromApproach();
+  } else if (state.mode !== 'boss') {
+    startBossDirect();
+  } else {
+    const boss = state.boss;
+    if (boss.state !== 'dive_approach' && boss.state !== 'breach_jump') {
+      boss.state = 'dive_approach';
+      boss.diveSub = 'plunge';
+      boss.diveSurfaceY = boss.y;
+      boss.stateT = 0;
+      boss.spriteKey = 'bossDive';
+      SFX.splash(true);
+      spawnSplash(boss.x - 24, boss.y + 12, 20, 165, '#bae6fd', 5);
+    } else if (boss.phase === 1) {
+      boss.phase = 2;
+      boss.hp = Math.round(boss.maxHp * 0.65);
+      showBanner('DEV: ФАЗА 2', 1.4);
+    } else if (boss.phase === 2) {
+      boss.phase = 3;
+      boss.hp = Math.round(boss.maxHp * 0.32);
+      showBanner('DEV: ФАЗА 3', 1.4);
+    } else {
+      boss.state = 'dive_approach';
+      boss.diveSub = 'plunge';
+      boss.diveSurfaceY = boss.y;
+      boss.stateT = 0;
+      boss.spriteKey = 'bossDive';
+      SFX.splash(true);
+      spawnSplash(boss.x - 24, boss.y + 12, 20, 165, '#bae6fd', 5);
+    }
+    updateHUD();
+  }
+  syncDevUI();
+  lastTs = performance.now();
+}
+
 function updateFireVisibility() {
-  const playing = state.mode === 'boss';
+  const playing = isGameplayMode();
   const showTouch = playing && state.isTouch;
   btnFire.classList.toggle('hidden', !showTouch);
   fireZone.classList.toggle('hidden', !showTouch);
@@ -861,12 +1366,14 @@ function updateFireVisibility() {
 }
 
 function syncUI() {
-  const playing = state.mode === 'boss';
+  const playing = isGameplayMode();
   startOverlay.classList.toggle('hidden', state.mode !== 'title');
   pauseOverlay.classList.toggle('hidden', !state.paused);
   endOverlay.classList.toggle('hidden', state.mode !== 'victory' && state.mode !== 'gameover');
   bottomControls.classList.toggle('hidden', !playing);
   btnPause.classList.toggle('hidden', !playing);
+  approachProgressWrap.classList.toggle('hidden', state.mode !== 'approach');
+  bossBarWrap.classList.toggle('hidden', state.mode !== 'boss');
   updateFireVisibility();
 }
 
@@ -879,11 +1386,16 @@ function updateHUD() {
   }
   hpBar.innerHTML = hpHtml;
 
-  let armorHtml = '<span class="armor-plus">+</span>';
-  for (let i = 0; i < b.maxArmor; i++) {
-    armorHtml += `<span class="armor-heart${i < b.armor ? '' : ' armor-heart-empty'}">💙</span>`;
+  if (b.maxArmor <= 0) {
+    armorBar.classList.add('hidden');
+  } else {
+    armorBar.classList.remove('hidden');
+    let armorHtml = '<span class="armor-plus">+</span>';
+    for (let i = 0; i < b.maxArmor; i++) {
+      armorHtml += `<span class="armor-heart${i < b.armor ? '' : ' armor-heart-empty'}">💙</span>`;
+    }
+    armorBar.innerHTML = armorHtml;
   }
-  armorBar.innerHTML = armorHtml;
 
   let ammoHtml = '';
   if (state.specialActive) {
@@ -946,9 +1458,16 @@ function updateHUD() {
     btnDash.classList.remove('is-cooldown');
   }
 
-  const hpPct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
-  bossHpFill.style.width = `${hpPct}%`;
-  bossPhaseTag.textContent = `ФАЗА ${state.boss.phase}`;
+  if (state.mode === 'approach') {
+    const apPct = Math.max(0, Math.min(100, Math.round(state.approach.progress * 100)));
+    approachPct.textContent = `${apPct}%`;
+    approachFill.style.width = `${apPct}%`;
+    approachBoatMark.style.left = `${apPct}%`;
+  } else {
+    const hpPct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
+    bossHpFill.style.width = `${hpPct}%`;
+    bossPhaseTag.textContent = `ФАЗА ${state.boss.phase}`;
+  }
   scoreText.textContent = `${state.score}`;
 }
 
@@ -977,6 +1496,16 @@ function getAutoAimAngle() {
     if (d < bestDist && d < 640) {
       bestDist = d;
       best = { x: e.x, y: e.y };
+    }
+  }
+
+  if (state.mode === 'approach' && state.approach.teaser.active && state.approach.teaser.phase !== 'dive') {
+    const t = state.approach.teaser;
+    if (t.x > m.x - 20) {
+      const td = Math.hypot(t.x - m.x, t.y - m.y);
+      if (!best || bestDist > 260 || td < 300) {
+        best = { x: t.x - 12, y: t.y - 6 };
+      }
     }
   }
 
@@ -1011,7 +1540,7 @@ function startReload(force = false) {
 }
 
 function activateSpecial() {
-  if (state.mode !== 'boss' || state.paused || state.specialActive || state.specialCharge < SPECIAL.maxCharge) {
+  if (!isGameplayMode() || state.paused || state.specialActive || state.specialCharge < SPECIAL.maxCharge) {
     return false;
   }
   const b = state.boat;
@@ -1156,7 +1685,7 @@ function fireShotgun(forceAngle = null) {
 }
 
 function requestFireShot(forceAngle = null) {
-  if (state.paused || state.mode !== 'boss') return false;
+  if (state.paused || !isGameplayMode() || isSimFrozen()) return false;
   const b = state.boat;
   if (fireShotgun(forceAngle)) {
     b.fireBufferTimer = 0;
@@ -1215,6 +1744,18 @@ function triggerDash() {
     }
   }
 
+  // Disperse/cut tailWaves inside 145 px shield-wave radius
+  for (let i = state.tailWaves.length - 1; i >= 0; i--) {
+    const tw = state.tailWaves[i];
+    const cx = Math.max(tw.x - tw.width * 0.5, Math.min(b.x, tw.x + tw.width * 0.5));
+    const cy = Math.max(tw.y - tw.height * 0.5, Math.min(b.y, tw.y + tw.height * 0.5));
+    if (Math.hypot(b.x - cx, b.y - cy) <= waveR) {
+      spawnSplash(cx, cy, 14, 155, '#67e8f9', 4.0);
+      state.tailWaves.splice(i, 1);
+      cleared += 1;
+    }
+  }
+
   for (const e of state.enemies) {
     const dx = e.x - b.x;
     const dy = e.y - b.y;
@@ -1252,7 +1793,13 @@ function triggerDash() {
 
 function damageBoat(amount = 1, label = '') {
   const b = state.boat;
-  if (b.invuln > 0 || state.mode !== 'boss') return;
+  if (b.invuln > 0 || !isGameplayMode()) return;
+  if (dev.enabled && dev.god) {
+    b.invuln = 0.35;
+    state.flashAlpha = 0.14;
+    spawnPopup(b.x, b.y - 54, 'HIT', '#fde047', 16);
+    return;
+  }
   if (b.armor > 0) {
     b.armor = Math.max(0, b.armor - 1);
     b.invuln = BOAT_CFG.hurtInvuln;
@@ -1279,8 +1826,71 @@ function damageBoat(amount = 1, label = '') {
 // =========================================================================
 // SPAWNERS
 // =========================================================================
+function getCurrentFlowSpeedMult() {
+  if (state.mode === 'approach') {
+    const p = state.approach.progress;
+    if (p >= LEVEL1_PACE.onslaughtEnd) {
+      const k = Math.min(1, (p - LEVEL1_PACE.onslaughtEnd) / (1 - LEVEL1_PACE.onslaughtEnd));
+      return LEVEL1_PACE.flowSpeedMultEnd + (LEVEL1_PACE.flowSpeedMultCalmTension - LEVEL1_PACE.flowSpeedMultEnd) * k;
+    }
+    const k = Math.min(1, p / LEVEL1_PACE.onslaughtEnd);
+    return LEVEL1_PACE.flowSpeedMultStart + (LEVEL1_PACE.flowSpeedMultEnd - LEVEL1_PACE.flowSpeedMultStart) * k;
+  }
+  return state.mode === 'boss' ? 1.15 : 1.0;
+}
+
+function findSafeObstacleY(entityRadius, x = W - 40) {
+  const span = getRiverSpan(x);
+  const gapTop = span.top + 16;
+  const gapBottom = span.bottom - 16;
+  const blocked = [];
+
+  for (const o of state.obstacles) {
+    if (o.x > W - 280) {
+      blocked.push([o.y - o.r, o.y + o.r]);
+    }
+  }
+  for (const wp of state.whirlpools) {
+    if (wp.x > W - 320) {
+      blocked.push([wp.y - wp.ry * 0.72, wp.y + wp.ry * 0.72]);
+    }
+  }
+
+  const minY = span.top + 30;
+  const maxY = span.bottom - 30;
+  if (maxY <= minY) return null;
+
+  const candidates = [];
+  const count = 16;
+  for (let i = 0; i < count; i++) {
+    candidates.push(minY + Math.random() * (maxY - minY));
+  }
+
+  for (const cy of candidates) {
+    const intervals = blocked.concat([[cy - entityRadius, cy + entityRadius]]);
+    intervals.sort((a, b) => a[0] - b[0]);
+    let cursor = gapTop;
+    let bestGap = 0;
+    for (const [lo, hi] of intervals) {
+      if (lo > cursor) {
+        bestGap = Math.max(bestGap, Math.min(lo, gapBottom) - cursor);
+      }
+      cursor = Math.max(cursor, hi);
+    }
+    if (gapBottom > cursor) {
+      bestGap = Math.max(bestGap, gapBottom - cursor);
+    }
+    if (bestGap >= LEVEL1_PACE.minSafeCorridorPx) {
+      return cy;
+    }
+  }
+  return null;
+}
+
 function spawnEnemy(type, yOverride = null, xOverride = null) {
   const cfg = ENEMY_CFG[type];
+  const diff = getDifficultyConfig();
+  const enemyHp = diff.enemyHp[type] || cfg.hp;
   const sx = xOverride !== null ? xOverride : W + 62;
   const topY = getRiverTopY(W - 40) + 28;
   const botY = getRiverBottomY(W - 40) - 28;
@@ -1290,12 +1900,12 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
     type,
     x: sx,
     y: sy,
-    vx: -cfg.speed,
+    vx: -cfg.speed * diff.speedMult,
     vy: 0,
     r: cfg.r,
     drawW: cfg.drawW,
-    hp: cfg.hp,
-    maxHp: cfg.hp,
+    hp: enemyHp,
+    maxHp: enemyHp,
     score: cfg.score,
     phase: Math.random() * Math.PI * 2,
     animTime: Math.random() * 2,
@@ -1312,15 +1922,19 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
   state.enemies.push(base);
 }
 
-function spawnObstacle() {
+function spawnObstacle(requireSafeCorridor = false) {
   const type = Math.random() < 0.52 ? 'log' : 'rock';
   const cfg = OBSTACLE_CFG[type];
   const topY = getRiverTopY(W - 40) + 32;
   const botY = getRiverBottomY(W - 40) - 32;
+  const sy = requireSafeCorridor
+    ? findSafeObstacleY(cfg.r, W - 40)
+    : topY + Math.random() * Math.max(40, botY - topY);
+  if (sy === null) return false;
   state.obstacles.push({
     type,
     x: W + 70,
-    y: topY + Math.random() * Math.max(40, botY - topY),
+    y: sy,
     r: cfg.r,
     drawW: cfg.drawW,
     hp: cfg.hp,
@@ -1328,15 +1942,18 @@ function spawnObstacle() {
     destructible: cfg.destructible,
     bob: Math.random() * 6
   });
+  return true;
 }
 
-function spawnHealPickup() {
+function spawnHealPickup(force = false) {
   const b = state.boat;
   const needsHp = b.hp < b.maxHp;
   const needsArmor = b.armor < b.maxArmor;
-  if (!needsHp && !needsArmor) return;
-  const chance = needsHp ? PICKUP_CFG.healChanceWhenHurt : PICKUP_CFG.armorChanceWhenFullHp;
-  if (Math.random() >= chance) return;
+  if (!force) {
+    if (!needsHp && !needsArmor) return false;
+    const chance = needsHp ? PICKUP_CFG.healChanceWhenHurt : PICKUP_CFG.armorChanceWhenFullHp;
+    if (Math.random() >= chance) return false;
+  }
   const topY = getRiverTopY(W - 40) + 38;
   const botY = getRiverBottomY(W - 40) - 34;
   state.pickups.push({
@@ -1347,11 +1964,14 @@ function spawnHealPickup() {
     drawW: PICKUP_CFG.drawW,
     bob: Math.random() * 6
   });
+  return true;
 }
 
-function spawnSpecialPickup() {
-  const specialCount = state.pickups.filter((p) => p.type === 'special').length;
-  if (specialCount >= SPECIAL.pickupMaxOnScreen) return;
+function spawnSpecialPickup(force = false) {
+  if (!force) {
+    const specialCount = state.pickups.filter((p) => p.type === 'special').length;
+    if (specialCount >= SPECIAL.pickupMaxOnScreen) return false;
+  }
   const topY = getRiverTopY(W - 40) + 38;
   const botY = getRiverBottomY(W - 40) - 34;
   state.pickups.push({
@@ -1362,14 +1982,467 @@ function spawnSpecialPickup() {
     drawW: PICKUP_CFG.drawW,
     bob: Math.random() * 6
   });
+  return true;
+}
+
+function spawnWhirlpool(x, y, riverH) {
+  const cfg = LEVEL1_PACE.whirlpool;
+  const b = state.boat;
+  const ry = Math.max(28, Math.round(cfg.radiusFrac * riverH));
+  const rx = Math.round(ry * cfg.aspectX);
+  const eyeRy = Math.max(11, Math.round(ry * cfg.eyeFrac));
+  const eyeRx = Math.round(eyeRy * cfg.aspectX);
+  const hard = isHardMode();
+
+  let wx = Math.max(220, Math.min(W - 95, x));
+  let span = getRiverSpan(wx);
+  let wy = Math.max(span.top + ry + 8, Math.min(span.bottom - ry - 10, y));
+
+  // On "Хижак", whirlpools start active immediately, so guarantee honest offset from boat
+  if (hard && Math.hypot(wx - b.x, wy - b.y) < cfg.hardMinBoatDist) {
+    wx = Math.min(W - 110, Math.max(wx, b.x + cfg.hardMinBoatDist));
+    span = getRiverSpan(wx);
+    if (Math.hypot(wx - b.x, wy - b.y) < cfg.hardMinBoatDist) {
+      wy = b.y > span.mid ? span.top + ry + 12 : span.bottom - ry - 12;
+    }
+    wy = Math.max(span.top + ry + 8, Math.min(span.bottom - ry - 10, wy));
+  }
+
+  state.whirlpools.push({
+    x: wx,
+    y: wy,
+    vx: -cfg.driftSpeed,
+    rx,
+    ry,
+    eyeRx,
+    eyeRy,
+    rot: Math.random() * Math.PI * 2,
+    age: 0,
+    telegraphDur: hard ? 0 : cfg.telegraphDur,
+    activeDur: cfg.activeDur,
+    fadeDur: cfg.fadeDur,
+    active: hard
+  });
+  spawnRipple(wx, wy, 12, rx * 0.85, 'rgba(186,230,253,0.72)', 2.6);
+}
+
+function spawnTailWave(x, y, height) {
+  const cfg = LEVEL1_PACE.tailWave;
+  const hard = isHardMode();
+  const wx = x;
+  const span = getRiverSpan(Math.max(0, Math.min(W, wx)));
+  const clampedH = Math.max(44, Math.min(span.height - 16, height));
+  const wy = Math.max(span.top + clampedH * 0.5 + 4, Math.min(span.bottom - clampedH * 0.5 - 4, y));
+
+  state.tailWaves.push({
+    x: wx,
+    y: wy,
+    vx: -cfg.speed,
+    width: cfg.width,
+    height: clampedH,
+    age: 0,
+    telegraphDur: hard ? 0 : cfg.telegraphDur,
+    active: hard,
+    life: cfg.life
+  });
+  if (hard) {
+    SFX.splash(false);
+    spawnSplash(wx - 24, wy, 14, 150, '#e0f7ff', 4.2);
+  }
+}
+
+function updateWhirlpools(dt) {
+  const cfg = LEVEL1_PACE.whirlpool;
+  const b = state.boat;
+  for (let i = state.whirlpools.length - 1; i >= 0; i--) {
+    const wp = state.whirlpools[i];
+    wp.age += dt;
+    wp.rot += dt * cfg.swirlSpeed * (wp.active ? 1.15 : 0.7);
+    wp.x += wp.vx * dt;
+
+    const span = getRiverSpan(Math.max(0, Math.min(W, wp.x)));
+    wp.y = Math.max(span.top + wp.ry * 0.5, Math.min(span.bottom - wp.ry * 0.5, wp.y));
+
+    if (!wp.active && wp.age >= wp.telegraphDur) {
+      wp.active = true;
+      spawnRipple(wp.x, wp.y, 12, wp.rx, 'rgba(34,211,238,0.8)', 2.8);
+    }
+
+    const activeAge = wp.age - wp.telegraphDur;
+    if (wp.active && activeAge < wp.activeDur) {
+      const dx = wp.x - b.x;
+      const dy = wp.y - b.y;
+      const ed = Math.hypot(dx / wp.rx, dy / wp.ry);
+      if (ed < 1 && ed > 0.001) {
+        const pullMult = b.dashTimer > 0 ? 0.35 : 1.0;
+        const strength = (1 - ed * 0.58) * cfg.pullStrength * pullMult;
+        const dist = Math.hypot(dx, dy) || 1;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        // Radial inward pull + mild tangential swirl (always weaker than boat speed 310 px/s)
+        b.x += (nx - ny * cfg.swirlRatio) * strength * dt;
+        b.y += (ny + nx * cfg.swirlRatio) * strength * dt;
+        b.x = Math.max(BOAT_CFG.minX, Math.min(BOAT_CFG.maxX, b.x));
+        const minY = getRiverTopY(b.x) + 18;
+        const maxY = getRiverBottomY(b.x) - 24;
+        b.y = Math.max(minY, Math.min(maxY, b.y));
+      }
+
+      const eyeDist = Math.hypot((b.x - wp.x) / (wp.eyeRx + 8), (b.y - wp.y) / (wp.eyeRy + 6));
+      if (eyeDist < 1) {
+        damageBoat(1, 'ВОДОВОРОТ!');
+      }
+    }
+
+    if (activeAge >= wp.activeDur + wp.fadeDur || wp.x + wp.rx < -40) {
+      state.whirlpools.splice(i, 1);
+    }
+  }
+}
+
+function updateTailWaves(dt) {
+  const b = state.boat;
+  for (let i = state.tailWaves.length - 1; i >= 0; i--) {
+    const tw = state.tailWaves[i];
+    tw.age += dt;
+    if (!tw.active) {
+      if (Math.random() < dt * 16) {
+        spawnSplash(tw.x - 16, tw.y + (Math.random() - 0.5) * tw.height * 0.75, 1, 90, '#e0f7ff', 3.4);
+      }
+      if (tw.age >= tw.telegraphDur) {
+        tw.active = true;
+        SFX.splash(false);
+        spawnSplash(tw.x - 20, tw.y, 14, 155, '#e0f7ff', 4.4);
+      }
+      continue;
+    }
+
+    tw.x += tw.vx * dt;
+    tw.life -= dt;
+
+    if (Math.random() < dt * 20) {
+      spawnSplash(tw.x - tw.width * 0.25, tw.y + (Math.random() - 0.5) * tw.height * 0.85, 1, 75, '#e0f7ff', 2.8);
+    }
+
+    if (
+      Math.abs(b.x - tw.x) < tw.width * 0.5 + BOAT_CFG.hitRadiusProj &&
+      Math.abs(b.y - tw.y) < tw.height * 0.5 + 16
+    ) {
+      if (b.shieldInvulnTimer > 0) {
+        spawnSplash(tw.x, tw.y, 18, 175, '#67e8f9', 4.4);
+        spawnPopup(tw.x, tw.y - 24, 'РОЗСІЧЕНО!', '#67e8f9', 15);
+        state.tailWaves.splice(i, 1);
+        continue;
+      }
+      damageBoat(1, 'ХВИЛЯ ХВОСТА!');
+    }
+
+    if (tw.life <= 0 || tw.x + tw.width < -50) {
+      state.tailWaves.splice(i, 1);
+    }
+  }
+}
+
+function startTeaser(which) {
+  const span = getRiverSpan(BOSS_CFG.homeX);
+  const t = state.approach.teaser;
+  t.active = true;
+  t.which = which;
+  t.phase = 'enter';
+  t.phaseT = 0;
+  t.elapsed = 0;
+  t.x = W + 150;
+  t.y = span.mid;
+  t.diveSurfaceY = span.mid;
+  t.depth = 0;
+  t.submerge = 0.52;
+  t.tilt = 0;
+  t.scale = 1;
+  t.animTime = 0;
+  t.hurtFlash = 0;
+  t.spriteKey = 'bossSmug';
+  t.damageTakenThisAppear = 0;
+  t.capReachedPopupShown = false;
+  t.whirlpoolsSpawned = false;
+  t.tailWavesSpawned = 0;
+  t.tailWaveTimer = 0.12;
+  t.singleLaneY = Math.max(
+    span.top + span.height * 0.2,
+    Math.min(span.bottom - span.height * 0.2, state.boat.y)
+  );
+  SFX.roar();
+  spawnSplash(W - 40, span.mid + 16, 18, 160, '#dcf7ff', 5);
+  showBanner(which === 1 ? 'МЕГАЩУКА ПОРУЧ!' : 'ЩУКА ПОВЕРТАЄТЬСЯ!', 1.8);
+}
+
+function updateTeaser(dt) {
+  const t = state.approach.teaser;
+  if (!t.active) return;
+
+  const cfg = t.which === 2 ? LEVEL1_PACE.teaser2 : LEVEL1_PACE.teaser1;
+  const span = getRiverSpan(BOSS_CFG.homeX);
+  const b = state.boat;
+
+  t.elapsed += dt;
+  t.phaseT += dt;
+  t.animTime += dt;
+  if (t.hurtFlash > 0) t.hurtFlash = Math.max(0, t.hurtFlash - dt);
+
+  // Body bump check while near surface
+  if (t.phase !== 'dive' && Math.hypot(t.x - b.x, t.y - b.y) < BOSS_CFG.bumpRadius * t.scale + 16) {
+    damageBoat(1, 'ТАРАН ЩУКИ!');
+  }
+
+  if (t.phase === 'enter') {
+    t.spriteKey = 'bossSmug';
+    t.submerge += (0.48 - t.submerge) * Math.min(1, dt * 5);
+    const p = Math.min(1, t.phaseT / cfg.enterDur);
+    const ease = 1 - Math.pow(1 - p, 2.2);
+    t.x = W + 150 + (795 - (W + 150)) * ease;
+    t.y = span.mid + Math.sin(t.animTime * 2.5) * 18;
+    if (Math.random() < dt * 14) {
+      spawnSplash(t.x - 36, t.y + 18, 2, 110, '#e0f7ff', 3.8);
+    }
+    if (t.phaseT >= cfg.enterDur) {
+      t.phase = 'windup';
+      t.phaseT = 0;
+      t.spriteKey = 'bossSwimA';
+    }
+  } else if (t.phase === 'windup') {
+    t.spriteKey = Math.floor(t.animTime * 7.5) % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
+    t.submerge += (0.58 - t.submerge) * Math.min(1, dt * 5);
+    t.tilt = Math.sin(t.animTime * 8) * 0.06;
+    if (Math.random() < dt * 18) {
+      spawnSplash(t.x + 82, t.y + 12, 2, 145, '#e0f7ff', 4.2);
+    }
+    if (t.phaseT >= cfg.windupDur) {
+      t.phase = 'strike';
+      t.phaseT = 0;
+      t.tailWaveTimer = 0.08;
+      spawnSplash(t.x + 76, t.y + 12, 22, 185, '#e0f7ff', 5);
+      spawnRipple(t.x + 40, t.y + 14, 16, 98, 'rgba(224,247,255,0.82)', 3.2);
+    }
+  } else if (t.phase === 'strike') {
+    t.spriteKey = Math.floor(t.animTime * 9.0) % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
+    t.submerge += (0.54 - t.submerge) * Math.min(1, dt * 5);
+    t.tilt = Math.sin(t.animTime * 11) * 0.07;
+
+    if (t.which === 2) {
+      // Short forward feint & retreat during Teaser 2
+      const sp = Math.min(1, t.phaseT / cfg.strikeDur);
+      t.x = 795 - Math.sin(sp * Math.PI) * 105;
+      t.y = span.mid + Math.sin(sp * Math.PI * 2) * (span.height * 0.14);
+    } else {
+      t.x = 795 + Math.sin(t.phaseT * 2.2) * 18;
+      t.y += (t.singleLaneY - t.y) * Math.min(1, dt * 3);
+    }
+
+    if (!t.whirlpoolsSpawned) {
+      t.whirlpoolsSpawned = true;
+      const midSpan = getRiverSpan(580);
+      if (t.which === 1) {
+        const wy = Math.max(midSpan.top + 48, Math.min(midSpan.bottom - 48, t.singleLaneY));
+        spawnWhirlpool(615, wy, midSpan.height);
+      } else {
+        // Staggered whirlpools in upper & lower halves with clear >= 112 px corridor
+        const ry = Math.round(LEVEL1_PACE.whirlpool.radiusFrac * midSpan.height);
+        const topWpY = midSpan.top + ry + 12;
+        const botWpY = midSpan.bottom - ry - 14;
+        spawnWhirlpool(545, topWpY, midSpan.height);
+        spawnWhirlpool(695, botWpY, midSpan.height);
+      }
+    }
+
+    if (t.tailWavesSpawned < cfg.tailWaveCount) {
+      t.tailWaveTimer -= dt;
+      if (t.tailWaveTimer <= 0) {
+        const wSpan = getRiverSpan(t.x - 95);
+        if (t.which === 1) {
+          spawnTailWave(t.x - 86, t.singleLaneY, wSpan.height * cfg.zoneHeightFrac);
+        } else {
+          // Broad upper/lower waves covering ~50% zone
+          const waveH = wSpan.height * 0.46;
+          const wy =
+            t.tailWavesSpawned % 2 === 0
+              ? wSpan.top + waveH * 0.5 + 8
+              : wSpan.bottom - waveH * 0.5 - 8;
+          spawnTailWave(t.x - 86, wy, waveH);
+        }
+        t.tailWavesSpawned += 1;
+        t.tailWaveTimer = cfg.tailWaveInterval;
+        spawnSplash(t.x + 70, t.y + 10, 18, 175, '#e0f7ff', 4.8);
+      }
+    }
+
+    if (t.phaseT >= cfg.strikeDur) {
+      t.phase = 'dive';
+      t.phaseT = 0;
+      t.diveSurfaceY = t.y;
+      t.spriteKey = 'bossDive';
+      SFX.splash(true);
+      spawnSplash(t.x - 18, t.y + 14, 24, 175, '#bae6fd', 5.2);
+      spawnRipple(t.x, t.y + 14, 14, 88, 'rgba(224,247,255,0.78)', 3);
+    }
+  } else if (t.phase === 'dive') {
+    const p = Math.min(1, t.phaseT / cfg.diveDur);
+    t.spriteKey = 'bossDive';
+    t.submerge = 0.35 + p * 0.65;
+    t.depth = p;
+    t.tilt = 0.08 - p * 0.24;
+    t.y = t.diveSurfaceY + p * 112;
+    if (Math.random() < dt * 16) {
+      spawnRipple(t.x - 12, t.diveSurfaceY + 8, 10, 52, 'rgba(224,247,255,0.68)', 2.4);
+    }
+    if (t.phaseT >= cfg.diveDur) {
+      t.active = false;
+    }
+  }
+}
+
+function updateApproach(dt) {
+  const ap = state.approach;
+  const diff = getDifficultyConfig();
+  ap.elapsed += dt;
+  ap.progress = Math.min(1, ap.elapsed / LEVEL1_PACE.approachDuration);
+  const p = ap.progress;
+
+  // Guaranteed special pickup at ~15%
+  if (!ap.guaranteedSpecialDropped && p >= LEVEL1_PACE.guaranteedSpecialPct) {
+    ap.guaranteedSpecialDropped = true;
+    spawnSpecialPickup(true);
+  }
+
+  // Trigger Teaser #1 at 20% and Teaser #2 at 55%
+  if (!ap.teaser1Triggered && p >= LEVEL1_PACE.teaser1.triggerPct) {
+    ap.teaser1Triggered = true;
+    startTeaser(1);
+  }
+  if (!ap.teaser2Triggered && p >= LEVEL1_PACE.teaser2.triggerPct) {
+    ap.teaser2Triggered = true;
+    startTeaser(2);
+  }
+
+  // Segment-specific wave logic
+  if (p < LEVEL1_PACE.warmupEnd) {
+    // 0-20% Warmup: calm perches and single obstacles with safe corridor
+    state.enemySpawnTimer -= dt;
+    if (state.enemySpawnTimer <= 0) {
+      spawnEnemy('perch');
+      state.enemySpawnTimer = (2.15 + Math.random() * 0.85) / diff.spawnRateMult;
+    }
+    state.obstacleSpawnTimer -= dt;
+    if (state.obstacleSpawnTimer <= 0) {
+      spawnObstacle(true);
+      state.obstacleSpawnTimer = 3.2 + Math.random() * 1.4;
+    }
+  } else if (p < LEVEL1_PACE.teaser1End) {
+    // 20-30% Teaser 1: heavily suppressed small enemies, no new obstacles
+    state.enemySpawnTimer -= dt;
+    if (state.enemySpawnTimer <= 0) {
+      spawnEnemy('perch');
+      state.enemySpawnTimer = (2.1 * LEVEL1_PACE.teaser1.spawnSuppressMult + Math.random() * 0.9) / diff.spawnRateMult;
+    }
+  } else if (p < LEVEL1_PACE.rapidsEnd) {
+    // 30-55% Rapids: pike + spitter + denser safe obstacles + support drops when hurt
+    state.enemySpawnTimer -= dt;
+    if (state.enemySpawnTimer <= 0) {
+      const roll = Math.random();
+      if (roll < 0.45) spawnEnemy('pike');
+      else if (roll < 0.80) spawnEnemy('spitter');
+      else spawnEnemy('perch');
+      state.enemySpawnTimer = (1.75 + Math.random() * 0.8) / diff.spawnRateMult;
+    }
+    state.obstacleSpawnTimer -= dt;
+    if (state.obstacleSpawnTimer <= 0) {
+      spawnObstacle(true);
+      state.obstacleSpawnTimer = 2.3 + Math.random() * 1.1;
+    }
+    state.healSpawnTimer -= dt;
+    if (state.healSpawnTimer <= 0) {
+      spawnHealPickup(false);
+      state.healSpawnTimer = 6.2 + Math.random() * 2.5;
+    }
+    state.specialSpawnTimer -= dt;
+    if (state.specialSpawnTimer <= 0) {
+      spawnSpecialPickup(false);
+      state.specialSpawnTimer = 7.5 + Math.random() * 2.5;
+    }
+  } else if (p < LEVEL1_PACE.teaser2End) {
+    // 55-68% Teaser 2: moderately suppressed enemy spawn
+    state.enemySpawnTimer -= dt;
+    if (state.enemySpawnTimer <= 0) {
+      spawnEnemy(Math.random() < 0.65 ? 'perch' : 'pike');
+      state.enemySpawnTimer = (1.9 * LEVEL1_PACE.teaser2.spawnSuppressMult + Math.random() * 0.85) / diff.spawnRateMult;
+    }
+  } else if (p < LEVEL1_PACE.breatherStart) {
+    // 68-85.5% Pre-boss onslaught: fast torpedoes paired with perches & spitters
+    state.enemySpawnTimer -= dt;
+    if (state.enemySpawnTimer <= 0) {
+      const roll = Math.random();
+      if (roll < 0.42) {
+        spawnEnemy('torpedo');
+        if (Math.random() < 0.6) spawnEnemy('perch');
+      } else if (roll < 0.72) {
+        spawnEnemy('spitter');
+      } else {
+        spawnEnemy('pike');
+      }
+      state.enemySpawnTimer = (1.65 + Math.random() * 0.7) / diff.spawnRateMult;
+    }
+    state.obstacleSpawnTimer -= dt;
+    if (state.obstacleSpawnTimer <= 0) {
+      spawnObstacle(true);
+      state.obstacleSpawnTimer = 3.0 + Math.random() * 1.4;
+    }
+  } else if (p < LEVEL1_PACE.onslaughtEnd) {
+    // 85.5-90% Breather (~2.9 s): NO new enemies/obstacles, guaranteed heal or special
+    if (!ap.breatherBannerShown) {
+      ap.breatherBannerShown = true;
+      showBanner('ПЕРЕДИШКА!', 1.5);
+    }
+    if (!ap.breatherPickupDropped) {
+      ap.breatherPickupDropped = true;
+      if (state.boat.hp < state.boat.maxHp) spawnHealPickup(true);
+      else spawnSpecialPickup(true);
+    }
+  } else {
+    // 90-100% Calm before boss: stop spawns, shadow glides underwater
+    if (!ap.calmBannerShown) {
+      ap.calmBannerShown = true;
+      showBanner('ВОНА ЙДЕ...', 2.0);
+    }
+    const calmFrac = Math.min(1, (p - LEVEL1_PACE.onslaughtEnd) / (1 - LEVEL1_PACE.onslaughtEnd));
+    const span = getRiverSpan(BOSS_CFG.homeX);
+    ap.calmShadowX = W + 140 + (BOSS_CFG.homeX - (W + 140)) * calmFrac;
+    ap.calmShadowY = span.mid + Math.sin(calmFrac * Math.PI * 2) * 32;
+    if (!isHardMode()) {
+      ap.calmBubbleTimer -= dt;
+      if (ap.calmBubbleTimer <= 0) {
+        ap.calmBubbleTimer = 0.08;
+        spawnRipple(
+          ap.calmShadowX + (Math.random() - 0.5) * 36,
+          ap.calmShadowY + (Math.random() - 0.5) * 18,
+          6,
+          30,
+          'rgba(186,230,253,0.62)',
+          2
+        );
+      }
+    }
+  }
+
+  if (p >= 1) {
+    enterBossBattleFromApproach();
+  }
 }
 
 // =========================================================================
 // UPDATES
 // =========================================================================
 function updateWaterFlow(dt) {
+  const mult = getCurrentFlowSpeedMult();
   for (const s of flowStreaks) {
-    s.x -= s.speed * dt;
+    s.x -= s.speed * mult * dt;
     if (s.x + s.len < -20) {
       s.x = W + 20 + Math.random() * 60;
       s.laneT = 0.08 + Math.random() * 0.84;
@@ -1378,7 +2451,7 @@ function updateWaterFlow(dt) {
     }
   }
   for (const s of foregroundSheen) {
-    s.x -= s.speed * dt;
+    s.x -= s.speed * mult * dt;
     if (s.x + s.len < -24) {
       s.x = W + 24 + Math.random() * 70;
       s.laneT = 0.06 + Math.random() * 0.88;
@@ -1473,7 +2546,7 @@ function updateBoat(dt) {
   }
 
   // Consume buffered tap on first ready frame
-  if (bufferBefore > 0 && bufferBefore + 1e-6 >= readyIn && !state.paused && state.mode === 'boss' && b.fireCd <= 0 && !b.reloading) {
+  if (bufferBefore > 0 && bufferBefore + 1e-6 >= readyIn && !state.paused && isGameplayMode() && b.fireCd <= 0 && !b.reloading) {
     const angle = b.fireBufferAngle !== null ? b.fireBufferAngle : state.isTouch ? getAutoAimAngle() : b.aimAngle;
     b.fireBufferTimer = 0;
     b.fireBufferAngle = null;
@@ -1483,7 +2556,7 @@ function updateBoat(dt) {
   }
 
   // Hold-to-fire ONLY during active "Картеч"
-  if (state.specialActive && state.specialAmmo > 0 && state.mode === 'boss') {
+  if (state.specialActive && state.specialAmmo > 0 && isGameplayMode()) {
     if (pointer.fireBtnDown) fireShotgun(getAutoAimAngle());
     else if (!state.isTouch && pointer.down && !pointer.draggingBoat) fireShotgun(b.aimAngle);
   }
@@ -1509,10 +2582,14 @@ function updateBoss(dt) {
   const b = state.boat;
   if (!boss.active) return;
 
+  const hard = isHardMode();
+  const diff = getDifficultyConfig();
+
   boss.stateT += dt;
   boss.animTime += dt;
   if (boss.hurtFlash > 0) boss.hurtFlash = Math.max(0, boss.hurtFlash - dt);
   if (boss._divePopupCd > 0) boss._divePopupCd = Math.max(0, boss._divePopupCd - dt);
+  if (boss.state !== 'dive_approach') boss.diveRemainingSec = 0;
 
   const isDeep = boss.state === 'dive_approach' && (boss.diveSub === 'track' || boss.diveSub === 'lock' || boss.depth >= 0.55);
   if (!isDeep && boss.state !== 'breach_jump' && Math.hypot(boss.x - b.x, boss.y - b.y) < BOSS_CFG.bumpRadius * boss.scale + 18) {
@@ -1551,7 +2628,7 @@ function updateBoss(dt) {
         SFX.splash(true);
         spawnSplash(boss.x - 24, boss.y + 12, 22, 165, '#bae6fd', 5);
         spawnRipple(boss.x - 10, boss.y + 14, 14, 82, 'rgba(224,247,255,0.72)', 3);
-        spawnPopup(boss.x, boss.y - 72, 'ПІРНАЄ!', '#7dd3fc', 17);
+        if (!hard) spawnPopup(boss.x, boss.y - 72, 'ПІРНАЄ!', '#7dd3fc', 17);
       } else if (r < 0.54) {
         boss.state = 'wave_volley';
         boss.stateT = 0;
@@ -1559,11 +2636,19 @@ function updateBoss(dt) {
         boss.spriteKey = 'bossSwimA';
         spawnPopup(boss.x, boss.y - 72, 'ХВИЛІ!', '#bae6fd', 17);
       } else if (r < 0.78) {
-        boss.state = 'lunge_warn';
-        boss.stateT = 0;
         boss.laneY = Math.max(getRiverTopY(boss.x) + 34, Math.min(getRiverBottomY(boss.x) - 36, b.y));
         boss.spriteKey = 'bossSwimA';
-        spawnPopup(boss.x, boss.y - 72, 'ТАРАН!', '#fda4af', 18);
+        boss.stateT = 0;
+        if (hard) {
+          // Skip lunge_warn telegraph on "Хижак"
+          boss.state = 'lunge_dash';
+          boss.hardLungeAlignT = 0.18;
+          SFX.roar();
+          spawnSplash(boss.x + 24, boss.y + 18, 22, 185, '#e0f7ff', 5.2);
+        } else {
+          boss.state = 'lunge_warn';
+          spawnPopup(boss.x, boss.y - 72, 'ТАРАН!', '#fda4af', 18);
+        }
       } else {
         boss.state = 'surface_taunt';
         boss.stateT = 0;
@@ -1654,6 +2739,7 @@ function updateBoss(dt) {
     if (boss.stateT >= dur) {
       boss.state = 'lunge_dash';
       boss.stateT = 0;
+      boss.hardLungeAlignT = 0;
       SFX.roar();
       spawnSplash(boss.x + 24, boss.y + 18, 22, 185, '#e0f7ff', 5.2);
     }
@@ -1664,6 +2750,10 @@ function updateBoss(dt) {
     boss.jumpH = 0;
     boss.submerge = 0.4;
     boss.tilt = -0.07;
+    if (boss.hardLungeAlignT > 0) {
+      boss.hardLungeAlignT = Math.max(0, boss.hardLungeAlignT - dt);
+      boss.y += (boss.laneY - boss.y) * Math.min(1, dt * 14);
+    }
     const spd = BOSS_CFG.lungeSpeedBase + boss.phase * BOSS_CFG.lungeSpeedPhaseStep;
     boss.x -= spd * dt;
     if (Math.random() < 0.85) {
@@ -1679,9 +2769,20 @@ function updateBoss(dt) {
       boss.submerge = 0.74;
     }
   } else if (boss.state === 'dive_approach') {
+    const plungeDur = hard ? BOSS_CFG.hardDivePlungeDur : BOSS_CFG.divePlungeDur;
+    const trackDur = hard
+      ? boss.phase === 3
+        ? BOSS_CFG.hardAmbushTrackDurP3
+        : BOSS_CFG.hardAmbushTrackDur
+      : boss.phase === 3
+      ? BOSS_CFG.ambushTrackDurP3
+      : BOSS_CFG.ambushTrackDur;
+    const lockDur = hard ? BOSS_CFG.hardAmbushLockDur : BOSS_CFG.ambushLockDur;
+
     boss.jumpH = 0;
     if (boss.diveSub === 'plunge') {
-      const p = Math.min(1, boss.stateT / BOSS_CFG.divePlungeDur);
+      const p = Math.min(1, boss.stateT / plungeDur);
+      boss.diveRemainingSec = Math.max(0, plungeDur - boss.stateT + trackDur + lockDur);
       boss.spriteKey = 'bossDive';
       boss.submerge = 0.35 + p * 0.65;
       boss.depth = p;
@@ -1694,7 +2795,7 @@ function updateBoss(dt) {
       if (Math.random() < dt * 14) {
         spawnSplash(boss.x - 20 + (Math.random() - 0.5) * 32, boss.diveSurfaceY + 6, 1, 95, '#e0f7ff', 3.6);
       }
-      if (boss.stateT >= BOSS_CFG.divePlungeDur) {
+      if (boss.stateT >= plungeDur) {
         boss.diveSub = 'track';
         boss.stateT = 0;
         boss.depth = 1;
@@ -1702,35 +2803,53 @@ function updateBoss(dt) {
         boss.y = boss.diveSurfaceY;
         boss.spriteKey = 'bossSwimA';
         boss.tilt = 0;
-        spawnRipple(boss.x, boss.diveSurfaceY + 8, 14, 72, 'rgba(186,230,253,0.75)', 2.6);
+        if (!hard) {
+          spawnRipple(boss.x, boss.diveSurfaceY + 8, 14, 72, 'rgba(186,230,253,0.75)', 2.6);
+        }
       }
     } else if (boss.diveSub === 'track') {
       const fIdx = Math.floor(boss.animTime * 6.0) % 2;
       boss.spriteKey = fIdx === 0 ? 'bossSwimA' : 'bossSwimB';
       boss.depth = 1;
       boss.submerge = 1;
-      boss.x += (b.x - boss.x) * Math.min(1, dt * 3.8 * pSpeed);
-      boss.y += (b.y - boss.y) * Math.min(1, dt * 3.8 * pSpeed);
-      boss.warnX = boss.x;
-      boss.warnY = boss.y;
-      if (Math.random() < dt * 16) {
-        spawnRipple(boss.x + (Math.random() - 0.5) * 34, boss.y + (Math.random() - 0.5) * 18, 6, 32, 'rgba(248,113,113,0.58)', 2);
+      boss.diveRemainingSec = Math.max(0, trackDur - boss.stateT + lockDur);
+      if (hard) {
+        const targetX = Math.max(BOAT_CFG.minX, Math.min(W - 90, b.x));
+        const targetY = Math.max(getRiverTopY(targetX) + 24, Math.min(getRiverBottomY(targetX) - 26, b.y));
+        boss.x += (targetX - boss.x) * Math.min(1, dt * 6.8 * pSpeed);
+        boss.y += (targetY - boss.y) * Math.min(1, dt * 6.8 * pSpeed);
+        // Track boat accurately right up until the final 0.24s lock shadow window
+        boss.warnX = targetX;
+        boss.warnY = targetY;
+      } else {
+        boss.x += (b.x - boss.x) * Math.min(1, dt * 3.8 * pSpeed);
+        boss.y += (b.y - boss.y) * Math.min(1, dt * 3.8 * pSpeed);
+        boss.warnX = boss.x;
+        boss.warnY = boss.y;
+        if (Math.random() < dt * 16) {
+          spawnRipple(boss.x + (Math.random() - 0.5) * 34, boss.y + (Math.random() - 0.5) * 18, 6, 32, 'rgba(248,113,113,0.58)', 2);
+        }
       }
-      const dur = boss.phase === 3 ? BOSS_CFG.ambushTrackDurP3 : BOSS_CFG.ambushTrackDur;
-      if (boss.stateT >= dur) {
+      if (boss.stateT >= trackDur) {
         boss.diveSub = 'lock';
         boss.stateT = 0;
+        if (hard) {
+          boss.x = boss.warnX;
+          boss.y = boss.warnY;
+        }
       }
     } else if (boss.diveSub === 'lock') {
       boss.depth = 1;
       boss.submerge = 1;
-      if (Math.random() < dt * 18) {
+      boss.diveRemainingSec = Math.max(0, lockDur - boss.stateT);
+      if (!hard && Math.random() < dt * 18) {
         spawnRipple(boss.warnX + (Math.random() - 0.5) * 28, boss.warnY + 6, 6, 36, 'rgba(251,113,133,0.68)', 2.2);
       }
-      if (boss.stateT >= BOSS_CFG.ambushLockDur) {
+      if (boss.stateT >= lockDur) {
         // Launch parabolic aerial breach jump!
         boss.state = 'breach_jump';
         boss.stateT = 0;
+        boss.diveRemainingSec = 0;
         boss.depth = 0;
         boss.submerge = 0;
         boss.jumpH = 0;
@@ -1811,7 +2930,7 @@ function updateBoss(dt) {
     boss.jumpH = 0;
     boss.submerge += (0.46 - boss.submerge) * Math.min(1, dt * 6);
     boss.tilt = Math.sin(boss.stateT * 7.5) * 0.08;
-    if (boss.stateT >= BOSS_CFG.stunDur) {
+    if (boss.stateT >= diff.stunDur) {
       boss.state = 'stalk';
       boss.stateT = 0;
       boss.tilt = 0;
@@ -1826,6 +2945,7 @@ function updateBoss(dt) {
 
 function updateEnemies(dt) {
   const b = state.boat;
+  const speedMult = getDifficultyConfig().speedMult;
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const e = state.enemies[i];
     e.phase += dt * 5.8;
@@ -1838,8 +2958,8 @@ function updateEnemies(dt) {
     if (e.type === 'perch') {
       const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
       const dist = Math.hypot(b.x - e.x, b.y - e.y);
-      const spd = ENEMY_CFG.perch.speed;
-      e.vx += (Math.min(-60, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.2);
+      const spd = ENEMY_CFG.perch.speed * speedMult;
+      e.vx += (Math.min(-60 * speedMult, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.2);
       e.vy += (Math.sin(toBoat) * spd * 0.72 - e.vy) * Math.min(1, dt * 2.2);
       e.x += e.vx * dt;
       e.y += e.vy * dt;
@@ -1851,8 +2971,8 @@ function updateEnemies(dt) {
       }
     } else if (e.type === 'pike') {
       const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
-      const spd = ENEMY_CFG.pike.speed;
-      e.vx += (Math.min(-75, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.5);
+      const spd = ENEMY_CFG.pike.speed * speedMult;
+      e.vx += (Math.min(-75 * speedMult, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.5);
       e.vy += (Math.sin(toBoat) * spd * 0.65 - e.vy) * Math.min(1, dt * 2.4);
       const weaveY = Math.sin(e.phase * 1.4) * 52;
       e.x += e.vx * dt;
@@ -1860,9 +2980,9 @@ function updateEnemies(dt) {
       e.tilt = Math.max(-0.22, Math.min(0.22, (e.vy + weaveY) * -0.0012));
     } else if (e.type === 'spitter') {
       if (e.x > e.targetX) {
-        e.x -= ENEMY_CFG.spitter.speed * dt;
+        e.x -= ENEMY_CFG.spitter.speed * speedMult * dt;
       } else {
-        e.x -= 18 * dt;
+        e.x -= 18 * speedMult * dt;
         e.y += Math.sin(e.phase * 0.5) * 44 * dt;
       }
       e.fireCd -= dt;
@@ -1982,13 +3102,53 @@ function updateBullets(dt) {
       }
     }
 
+    // Teaser boss during Level 1 approach
+    if (!remove && state.mode === 'approach' && state.approach.teaser.active) {
+      const t = state.approach.teaser;
+      const hitR = 58 * t.scale;
+      if (Math.hypot(bul.x - t.x, bul.y - t.y) < hitR) {
+        remove = true;
+        const perAppearCap = state.boss.maxHp * LEVEL1_PACE.teaserDamageCapPerAppear;
+        const totalCap = state.boss.maxHp * LEVEL1_PACE.teaserTotalDamageCap;
+        const remAppear = Math.max(0, perAppearCap - t.damageTakenThisAppear);
+        const remTotal = Math.max(0, totalCap - state.approach.teaserTotalDamage);
+        const applied = Math.min(bul.dmg, remAppear, remTotal);
+        if (applied > 0) {
+          t.damageTakenThisAppear += applied;
+          state.approach.teaserTotalDamage += applied;
+          state.boss.hp = Math.max(1, state.boss.maxHp - state.approach.teaserTotalDamage);
+          state.score += Math.round(applied);
+        } else if (!t.capReachedPopupShown) {
+          t.capReachedPopupShown = true;
+          spawnPopup(t.x, t.y - 68, 'ЛУСКА ТРИМАЄ!', '#7dd3fc', 15);
+        }
+        t.hurtFlash = applied > 0 ? 0.12 : 0.06;
+        SFX.hit();
+        spawnSplash(
+          bul.x,
+          bul.y,
+          applied > 0 ? 5 : 4,
+          95,
+          applied > 0 ? (bul.buckshot ? '#fde047' : '#fecdd3') : '#7dd3fc',
+          3
+        );
+        if (!state.specialActive && !bul.buckshot) {
+          if (addSpecialCharge(SPECIAL.chargePerBossHit)) {
+            SFX.specialReady();
+            spawnPopup(state.boat.x, state.boat.y - 62, 'СПЕЦ ГОТОВИЙ! 🔥', '#fde047', 16);
+          }
+        }
+      }
+    }
+
     // Boss
     const boss = state.boss;
     if (!remove && boss.active) {
       const info = getBossHitInfo();
       if (Math.hypot(bul.x - info.x, bul.y - info.y) < info.radius) {
         remove = true;
-        const mult = info.isDeepDive ? BOSS_CFG.diveDmgMult : info.isStun ? BOSS_CFG.stunDmgMult : 1;
+        const diff = getDifficultyConfig();
+        const mult = info.isDeepDive ? BOSS_CFG.diveDmgMult : info.isStun ? diff.stunDmgMult : 1;
         const actual = Math.max(BOSS_CFG.minHitDmg, bul.dmg * mult);
         boss.hp = Math.max(0, boss.hp - actual);
         boss.hurtFlash = info.isDeepDive ? 0.06 : 0.12;
@@ -2250,7 +3410,10 @@ function drawWaterClippedSprite(
   const drawCenterX = cx + (0.5 - align.anchorX) * w;
   const drawCenterY = cy + (0.5 - align.anchorY) * h;
 
-  const extraPad = (outlineKey ? outlinePad + 14 : 0) + (undulate ? Math.ceil(undulate.amp) * 2 + 8 : 0) + 18;
+  const extraPad =
+    (outlineKey ? outlinePad + 14 : 0) +
+    (undulate ? Math.ceil(undulate.amp * (undulate.tailBoost || 1)) * 2 + 8 : 0) +
+    18;
   const rotBound = tilt ? Math.ceil(Math.hypot(w, h)) : Math.ceil(Math.max(w, h));
   const bw = Math.min(960, Math.max(Math.ceil(w) + extraPad, rotBound + extraPad));
   const bh = Math.min(720, Math.max(Math.ceil(h) + extraPad, rotBound + extraPad));
@@ -2282,10 +3445,12 @@ function drawWaterClippedSprite(
     const dw = w / slices;
     const phase = undulate.phase || 0;
     const amp = undulate.amp;
+    const tailBoost = undulate.tailBoost || 1;
     for (let i = 0; i < slices; i++) {
       const u = (i + 0.5) / slices;
       const bendWeight = Math.pow(Math.max(0, (u - 0.12) / 0.88), 1.45);
-      const dy = Math.sin(phase - u * 4.2) * amp * bendWeight;
+      const tailExtra = tailBoost > 1 && u > 0.5 ? Math.pow((u - 0.5) / 0.5, 1.3) * (tailBoost - 1) : 0;
+      const dy = Math.sin(phase - u * 4.2) * amp * (bendWeight + tailExtra);
       const sx = i * sw;
       const dx = -w / 2 + i * dw;
       const sSliceW = Math.min(img.naturalWidth - sx, sw + 0.8);
@@ -2314,6 +3479,10 @@ function drawWaterClippedSprite(
     worldWaterY = cy + (0.5 - clampedSub) * refH + waveDy;
   } else {
     worldWaterY = drawCenterY - h / 2 + h * (1 - clampedSub) + waveDy;
+  }
+
+  if (dev.enabled && dev.debugOverlay) {
+    dbgWaterLines.push({ x1: drawCenterX - w * 0.45, x2: drawCenterX + w * 0.45, y: worldWaterY });
   }
 
   const leftX = drawCenterX - bw / 2;
@@ -2509,7 +3678,7 @@ function drawForegroundWaterSheen() {
 
 function drawTelegraphs() {
   const boss = state.boss;
-  if (boss.active) {
+  if (boss.active && !isHardMode()) {
     if (boss.state === 'lunge_warn') {
       ctx.save();
       ctx.fillStyle = `rgba(244, 63, 94, ${0.18 + Math.sin(state.time * 24) * 0.1})`;
@@ -2574,7 +3743,15 @@ function drawShadow(x, y, rx, ry, alpha = 0.28) {
 
 function drawBoat() {
   const b = state.boat;
-  if (b.invuln > 0 && Math.floor(b.invuln * 14) % 2 === 0 && b.dashTimer <= 0 && b.shieldInvulnTimer <= 0) return;
+  if (
+    b.invuln > 0 &&
+    Math.floor(b.invuln * 14) % 2 === 0 &&
+    b.dashTimer <= 0 &&
+    b.shieldInvulnTimer <= 0 &&
+    !(dev.enabled && dev.god)
+  ) {
+    return;
+  }
 
   const bobY = Math.sin(state.time * 2.8) * 3.5;
   const rx = -b.recoil * 7;
@@ -2837,9 +4014,428 @@ function drawEnemyEntity(e) {
   });
 }
 
-function render() {
+function drawHardFinalShadow(x, y, frac = 0.5) {
+  const p = Math.max(0, Math.min(1, frac));
   ctx.save();
-  if (state.shake > 0.2) {
+  ctx.translate(x, y);
+  const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, 68 * (0.75 + p * 0.35));
+  grad.addColorStop(0, `rgba(2, 18, 26, ${(0.58 + p * 0.25).toFixed(2)})`);
+  grad.addColorStop(0.65, `rgba(4, 34, 44, ${(0.34 + p * 0.2).toFixed(2)})`);
+  grad.addColorStop(1, 'rgba(4, 34, 44, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 74 * (0.75 + p * 0.35), 34 * (0.75 + p * 0.35), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawApproachCalmShadow(x, y) {
+  const key = Math.floor(state.time * 5.0) % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
+  const drew = drawWaterClippedSprite(key, x, y, BOSS_CFG.drawW, {
+    scale: 0.88,
+    alpha: 0.42,
+    submerge: 1.0,
+    surfaceY: y - 260,
+    tintAlpha: 0.8,
+    submergedAlpha: 0.86,
+    rippleAmp: 3.2,
+    rippleStep: 3,
+    collar: false,
+    undulate: { slices: 12, amp: 7, phase: state.time * 8.5 }
+  });
+  if (!drew) {
+    drawShadow(x, y, 76, 26, 0.35);
+  }
+}
+
+function drawTeaserBoss() {
+  const t = state.approach.teaser;
+  if (!t.active) return;
+  const key = t.spriteKey || 'bossSmug';
+
+  if (t.phase === 'dive') {
+    drawWaterClippedSprite(key, t.x, t.y, BOSS_CFG.drawW, {
+      scale: t.scale,
+      alpha: Math.max(0.35, 1 - t.depth * 0.55),
+      tilt: t.tilt,
+      submerge: t.submerge,
+      surfaceY: t.diveSurfaceY + 8,
+      tintAlpha: 0.68,
+      submergedAlpha: 0.72,
+      rippleAmp: 2.8,
+      collar: true,
+      collarWake: 1.4,
+      collarHalfW: 66,
+      hitFlash: t.hurtFlash > 0
+    });
+    return;
+  }
+
+  const isSwimPair = key === 'bossSwimA' || key === 'bossSwimB';
+  const isWindupOrStrike = t.phase === 'windup' || t.phase === 'strike';
+  const undulAmp = isWindupOrStrike ? 11.5 : 8;
+  const undulFreq = isWindupOrStrike ? 13.5 : 8;
+  const tailBoost = isWindupOrStrike ? 1.55 : 1.0;
+
+  const bobY = Math.sin(state.time * 3.4) * 3.5;
+  const drew = drawWaterClippedSprite(key, t.x, t.y + bobY, BOSS_CFG.drawW, {
+    scale: t.scale,
+    alpha: 1,
+    tilt: t.tilt,
+    submerge: t.submerge,
+    refH: isSwimPair ? 92 : 165,
+    tintAlpha: 0.62,
+    submergedAlpha: 0.76,
+    rippleAmp: isWindupOrStrike ? 2.6 : 2.1,
+    collar: true,
+    collarWake: isWindupOrStrike ? 1.55 : 1.15,
+    collarHalfW: isSwimPair ? 96 : 70,
+    hitFlash: t.hurtFlash > 0,
+    undulate: isSwimPair ? { slices: 12, amp: undulAmp, phase: t.animTime * undulFreq, tailBoost } : null
+  });
+  if (!drew) {
+    ctx.save();
+    ctx.fillStyle = '#2e7d3b';
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y + bobY, 72 * t.scale, 42 * t.scale, t.tilt, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawWhirlpools() {
+  for (const wp of state.whirlpools) {
+    const isTelegraph = !wp.active && wp.age < wp.telegraphDur;
+    const activeAge = Math.max(0, wp.age - wp.telegraphDur);
+    const fadeOut = activeAge > wp.activeDur ? Math.max(0, 1 - (activeAge - wp.activeDur) / wp.fadeDur) : 1;
+    const fadeIn = Math.min(1, wp.age / 0.22);
+    const alpha = fadeIn * fadeOut * (isTelegraph ? 0.62 : 0.94);
+    if (alpha <= 0.02) continue;
+
+    ctx.save();
+    ctx.translate(wp.x, wp.y);
+    ctx.globalAlpha = alpha;
+
+    // 3/4 elliptical outer basin gradient
+    const ry = wp.ry;
+    const rx = wp.rx;
+    ctx.save();
+    ctx.scale(rx / ry, 1);
+    const grad = ctx.createRadialGradient(0, 0, wp.eyeRy * 0.4, 0, 0, ry);
+    if (isTelegraph) {
+      grad.addColorStop(0, 'rgba(8, 47, 73, 0.35)');
+      grad.addColorStop(0.6, 'rgba(34, 211, 238, 0.2)');
+      grad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    } else {
+      grad.addColorStop(0, 'rgba(2, 18, 28, 0.92)');
+      grad.addColorStop(0.28, 'rgba(6, 78, 95, 0.72)');
+      grad.addColorStop(0.7, 'rgba(56, 189, 248, 0.26)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, ry, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating spiral turquoise-white foam arms (pure Canvas 2D, no scratch canvas allocation)
+    const armCount = isTelegraph ? 3 : 4;
+    ctx.lineCap = 'round';
+    for (let arm = 0; arm < armCount; arm++) {
+      const baseAngle = wp.rot + (arm / armCount) * Math.PI * 2;
+      ctx.strokeStyle = arm % 2 === 0 ? 'rgba(224, 247, 255, 0.85)' : 'rgba(103, 232, 249, 0.7)';
+      ctx.lineWidth = isTelegraph ? 2.1 : 3.0;
+      ctx.beginPath();
+      const segs = 14;
+      for (let s = 0; s <= segs; s++) {
+        const t = s / segs;
+        const rr = wp.eyeRy * 0.7 + (ry * 0.94 - wp.eyeRy * 0.7) * t;
+        const ang = baseAngle + t * 2.5;
+        const px = Math.cos(ang) * rr;
+        const py = Math.sin(ang) * rr;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Dark center "eye" (damage core only when active)
+    if (!isTelegraph) {
+      ctx.fillStyle = 'rgba(2, 12, 20, 0.94)';
+      ctx.beginPath();
+      ctx.arc(0, 0, wp.eyeRy, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, ry * 0.92, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+}
+
+function drawTailWaves() {
+  for (const tw of state.tailWaves) {
+    const isTelegraph = !tw.active && tw.age < tw.telegraphDur;
+    const halfH = tw.height * 0.5;
+    const halfW = tw.width * 0.5;
+
+    ctx.save();
+    ctx.translate(tw.x, tw.y);
+
+    if (isTelegraph) {
+      const pulse = 0.45 + Math.sin(state.time * 28) * 0.25;
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.28)';
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.roundRect(-halfW * 0.7, -halfH, tw.width * 0.7, tw.height, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      continue;
+    }
+
+    const alpha = Math.min(1, tw.life / 0.35);
+    ctx.globalAlpha = alpha;
+
+    // Translucent cyan water body behind crest
+    const bodyGrad = ctx.createLinearGradient(-halfW, 0, halfW + 18, 0);
+    bodyGrad.addColorStop(0, 'rgba(224, 247, 255, 0.95)');
+    bodyGrad.addColorStop(0.32, 'rgba(56, 189, 248, 0.78)');
+    bodyGrad.addColorStop(0.75, 'rgba(14, 116, 144, 0.38)');
+    bodyGrad.addColorStop(1, 'rgba(14, 116, 144, 0)');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(-halfW + 10, -halfH);
+    ctx.quadraticCurveTo(-halfW - 14, 0, -halfW + 10, halfH);
+    ctx.lineTo(halfW + 16, halfH * 0.88);
+    ctx.quadraticCurveTo(halfW + 4, 0, halfW + 16, -halfH * 0.88);
+    ctx.closePath();
+    ctx.fill();
+
+    // Foamy leading wave ridge (right -> left crescent)
+    ctx.strokeStyle = 'rgba(240, 253, 255, 0.95)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const segs = 12;
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const py = -halfH + tw.height * f;
+      const curve = Math.sin(f * Math.PI) * -18;
+      const ripple = Math.sin(state.time * 16 + f * 9) * 3;
+      const px = -halfW + 14 + curve + ripple;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Secondary crest highlight
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.82)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const py = -halfH * 0.94 + tw.height * 0.94 * f;
+      const curve = Math.sin(f * Math.PI) * -11;
+      const px = -halfW + 28 + curve + Math.sin(state.time * 14 + f * 7 + 1) * 2.5;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+function drawDebugOverlay() {
+  const b = state.boat;
+  ctx.save();
+  ctx.lineWidth = 1.4;
+
+  // River top/bottom bounds
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  for (let x = 0; x <= W; x += 24) {
+    const y = getRiverTopY(x);
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.beginPath();
+  for (let x = 0; x <= W; x += 24) {
+    const y = getRiverBottomY(x);
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Recorded entity waterY lines
+  ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+  for (const wl of dbgWaterLines) {
+    ctx.beginPath();
+    ctx.moveTo(wl.x1, wl.y);
+    ctx.lineTo(wl.x2, wl.y);
+    ctx.stroke();
+  }
+
+  // Boat hitboxes
+  ctx.strokeStyle = '#22c55e';
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, BOAT_CFG.hitRadiusEnemy, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(134, 239, 172, 0.6)';
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, BOAT_CFG.hitRadiusObstacle, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, BOAT_CFG.hitRadiusProj, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(167, 243, 208, 0.35)';
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, BOAT_CFG.pickupRadius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Obstacles
+  ctx.strokeStyle = '#f59e0b';
+  for (const o of state.obstacles) {
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Enemies + SPITTER_MOUTH_NORM marker
+  for (const e of state.enemies) {
+    ctx.strokeStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+    ctx.stroke();
+    if (e.type === 'spitter') {
+      const m = getSpitterMouthWorld(e);
+      ctx.strokeStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(m.x - 6, m.y);
+      ctx.lineTo(m.x + 6, m.y);
+      ctx.moveTo(m.x, m.y - 6);
+      ctx.lineTo(m.x, m.y + 6);
+      ctx.stroke();
+    }
+  }
+
+  // Bullets
+  ctx.strokeStyle = '#fde047';
+  for (const bul of state.bullets) {
+    ctx.beginPath();
+    ctx.arc(bul.x, bul.y, bul.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#38bdf8';
+  for (const eb of state.enemyBullets) {
+    ctx.beginPath();
+    ctx.arc(eb.x, eb.y, eb.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Whirlpools pull zone & eye
+  for (const wp of state.whirlpools) {
+    ctx.strokeStyle = wp.active ? '#22d3ee' : 'rgba(186, 230, 253, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(wp.x, wp.y, wp.rx, wp.ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.ellipse(wp.x, wp.y, wp.eyeRx + 8, wp.eyeRy + 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // TailWaves rectangles
+  for (const tw of state.tailWaves) {
+    ctx.strokeStyle = tw.active ? '#f97316' : 'rgba(253, 186, 116, 0.6)';
+    ctx.strokeRect(tw.x - tw.width * 0.5, tw.y - tw.height * 0.5, tw.width, tw.height);
+  }
+
+  // Boss or Teaser hitboxes & breach target
+  if (state.mode === 'approach' && state.approach.teaser.active) {
+    const t = state.approach.teaser;
+    ctx.strokeStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 58 * t.scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.7)';
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, BOSS_CFG.bumpRadius * t.scale, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (state.boss.active) {
+    const info = getBossHitInfo();
+    ctx.strokeStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(info.x, info.y, info.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.7)';
+    ctx.beginPath();
+    ctx.arc(state.boss.x, state.boss.y, BOSS_CFG.bumpRadius * state.boss.scale, 0, Math.PI * 2);
+    ctx.stroke();
+    if (state.boss.state === 'dive_approach' || state.boss.state === 'breach_jump') {
+      ctx.strokeStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(state.boss.warnX, state.boss.warnY, BOSS_CFG.breachHitRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(state.boss.warnX - 10, state.boss.warnY);
+      ctx.lineTo(state.boss.warnX + 10, state.boss.warnY);
+      ctx.moveTo(state.boss.warnX, state.boss.warnY - 10);
+      ctx.lineTo(state.boss.warnX, state.boss.warnY + 10);
+      ctx.stroke();
+    }
+  }
+
+  // Compact bottom-left diagnostic bar
+  const pct = Math.round((state.mode === 'approach' ? state.approach.progress : 1) * 100);
+  const bossStateStr =
+    state.mode === 'approach'
+      ? state.approach.teaser.active
+        ? `teaser#${state.approach.teaser.which}:${state.approach.teaser.phase} dmg:${Math.round(state.approach.teaserTotalDamage)}/${Math.round(state.boss.maxHp * LEVEL1_PACE.teaserTotalDamageCap)}`
+        : 'approach'
+      : `${state.boss.state}${state.boss.state === 'dive_approach' ? '/' + state.boss.diveSub : ''} P${state.boss.phase}`;
+  const diveStr = state.boss.state === 'dive_approach' ? ` dive:${state.boss.diveRemainingSec.toFixed(2)}s` : '';
+  const targetStr = ` target:(${Math.round(state.boss.warnX)},${Math.round(state.boss.warnY)})`;
+  const diag = `DIFF:${state.difficulty} | MODE:${state.mode} ${pct}% | ${bossStateStr} | HP:${Math.round(state.boss.hp)}/${state.boss.maxHp}${diveStr}${targetStr}`;
+
+  ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const tw = Math.min(W - 16, ctx.measureText(diag).width + 14);
+  ctx.fillStyle = 'rgba(2, 12, 20, 0.82)';
+  ctx.fillRect(8, H - 26, tw, 20);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+  ctx.strokeRect(8, H - 26, tw, 20);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(diag, 15, H - 16);
+
+  ctx.restore();
+}
+
+function render() {
+  if (dev.enabled && dev.debugOverlay) dbgWaterLines.length = 0;
+
+  ctx.save();
+  if (state.shake > 0.2 && !isSimFrozen()) {
     ctx.translate((Math.random() - 0.5) * state.shake * 1.4, (Math.random() - 0.5) * state.shake * 1.4);
   }
 
@@ -2847,11 +4443,34 @@ function render() {
   drawTelegraphs();
 
   // Deeply submerged diving boss silhouette UNDER the subsurface water sheen
-  const bossDeep = state.boss.active && state.boss.state === 'dive_approach' && (state.boss.diveSub === 'track' || state.boss.diveSub === 'lock');
+  const boss = state.boss;
+  const bossDeep =
+    boss.active &&
+    boss.state === 'dive_approach' &&
+    (boss.diveSub === 'track' || boss.diveSub === 'lock');
   if (bossDeep) {
-    drawBossDeepShadow();
+    if (isHardMode()) {
+      // On "Хижак", hide shadow completely until final lock window (0.18-0.28s before breach)
+      if (boss.diveSub === 'lock') {
+        const lockFrac = Math.min(1, boss.stateT / Math.max(0.01, BOSS_CFG.hardAmbushLockDur));
+        drawHardFinalShadow(boss.warnX, boss.warnY + 12, lockFrac);
+      }
+    } else {
+      drawBossDeepShadow();
+    }
+  } else if (state.mode === 'approach' && state.approach.progress >= LEVEL1_PACE.onslaughtEnd) {
+    const remainingSec = Math.max(0, LEVEL1_PACE.approachDuration - state.approach.elapsed);
+    if (isHardMode()) {
+      if (remainingSec <= LEVEL1_PACE.calmShadow.hardFinalShadowSec) {
+        const frac = 1 - remainingSec / Math.max(0.01, LEVEL1_PACE.calmShadow.hardFinalShadowSec);
+        drawHardFinalShadow(BOSS_CFG.homeX, BOSS_CFG.homeY + 12, frac);
+      }
+    } else {
+      drawApproachCalmShadow(state.approach.calmShadowX, state.approach.calmShadowY);
+    }
   }
   drawSubsurfaceSheen();
+  drawWhirlpools();
 
   // Ripples & expanding shield waves on water surface
   for (const r of state.ripples) {
@@ -2896,12 +4515,16 @@ function render() {
   for (const p of state.pickups) drawShadow(p.x, p.y + 16, 21, 8, 0.2);
   for (const e of state.enemies) if (e.type !== 'torpedo' || e.warnT <= 0) drawShadow(e.x, e.y + 16, e.r * 1.3, 8, 0.2);
   drawShadow(state.boat.x, state.boat.y + 30, 62, 16, 0.28);
-  if (state.boss.active && !bossDeep) {
-    if (state.boss.state === 'breach_jump') {
-      const shrink = 1 - Math.min(0.45, state.boss.jumpH / 260);
-      drawShadow(state.boss.x, state.boss.warnY + 18, 76 * shrink, 20 * shrink, 0.34 * shrink);
+  if (state.mode === 'approach' && state.approach.teaser.active) {
+    const t = state.approach.teaser;
+    drawShadow(t.x, (t.phase === 'dive' ? t.diveSurfaceY : t.y) + 24, 72 * t.scale, 16 * t.scale, 0.24);
+  }
+  if (boss.active && !bossDeep) {
+    if (boss.state === 'breach_jump') {
+      const shrink = 1 - Math.min(0.45, boss.jumpH / 260);
+      drawShadow(boss.x, boss.warnY + 18, 76 * shrink, 20 * shrink, 0.34 * shrink);
     } else {
-      drawShadow(state.boss.x, state.boss.y + 24, 72 * state.boss.scale, 16 * state.boss.scale, 0.24);
+      drawShadow(boss.x, boss.y + 24, 72 * boss.scale, 16 * boss.scale, 0.24);
     }
   }
 
@@ -2960,16 +4583,23 @@ function render() {
     });
   }
   drawList.push({ y: state.boat.y, fn: drawBoat });
-  if (state.boss.active && !bossDeep) {
+  if (state.mode === 'approach' && state.approach.teaser.active) {
     drawList.push({
-      y: state.boss.state === 'breach_jump' ? state.boss.warnY + 300 : state.boss.y,
+      y: state.approach.teaser.phase === 'dive' ? state.approach.teaser.diveSurfaceY : state.approach.teaser.y,
+      fn: drawTeaserBoss
+    });
+  }
+  if (boss.active && !bossDeep) {
+    drawList.push({
+      y: boss.state === 'breach_jump' ? boss.warnY + 300 : boss.y,
       fn: drawBoss
     });
   }
   drawList.sort((a, b) => a.y - b.y);
   for (const item of drawList) item.fn();
 
-  // Foreground water sheen & surface foam wrapping gently around entities
+  // Procedural tail waves & foreground water sheen wrapping gently around entities
+  drawTailWaves();
   drawForegroundWaterSheen();
 
   // Enemy projectiles (procedural turquoise water balls & wave crests)
@@ -3053,7 +4683,7 @@ function render() {
   }
 
   // Desktop crosshair
-  if (!state.isTouch && pointer.active && !pointer.draggingBoat && state.mode === 'boss') {
+  if (!state.isTouch && pointer.active && !pointer.draggingBoat && isGameplayMode()) {
     ctx.save();
     ctx.translate(pointer.x, pointer.y);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
@@ -3093,6 +4723,10 @@ function render() {
     ctx.restore();
   }
 
+  if (dev.enabled && dev.debugOverlay) {
+    drawDebugOverlay();
+  }
+
   ctx.restore();
 }
 
@@ -3101,76 +4735,104 @@ function render() {
 // =========================================================================
 let lastTs = performance.now();
 
+function stepSimulation(dt) {
+  if (state.hitStop > 0) {
+    state.hitStop = Math.max(0, state.hitStop - dt);
+    return;
+  }
+
+  state.time += dt;
+  updateWaterFlow(dt);
+
+  if (state.bannerTimer > 0) {
+    state.bannerTimer -= dt;
+    if (state.bannerTimer <= 0) hideBanner();
+  }
+
+  if (state.mode === 'title') {
+    state.boat.x = BOAT_CFG.startX + Math.sin(state.time * 0.9) * 18;
+    state.boat.y = BOAT_CFG.startY + Math.sin(state.time * 1.4) * 14;
+    state.boss.animTime += dt;
+    state.boss.x = BOSS_CFG.homeX + Math.sin(state.time * 1.0) * 32;
+    state.boss.y = BOSS_CFG.homeY + Math.sin(state.time * 1.5) * 26;
+    const cycle = state.time % 5.5;
+    if (cycle > 3.6) {
+      state.boss.state = 'surface_taunt';
+      state.boss.spriteKey = 'bossSmug';
+      state.boss.submerge += (0.45 - state.boss.submerge) * Math.min(1, dt * 4);
+    } else {
+      state.boss.state = 'stalk';
+      state.boss.spriteKey = Math.floor(state.boss.animTime * 4.0) % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
+      state.boss.submerge += (0.72 - state.boss.submerge) * Math.min(1, dt * 4);
+    }
+    state.boss.tilt = Math.sin(state.time * 1.8) * 0.03;
+  } else if (state.mode === 'approach') {
+    updateBoat(dt);
+    updateWhirlpools(dt);
+    updateTailWaves(dt);
+    updateApproach(dt);
+    updateTeaser(dt);
+    if (!updateBullets(dt)) {
+      updateEnemyBullets(dt);
+      updateEnemies(dt);
+      updateObstacles(dt);
+      updatePickups(dt);
+      updateHUD();
+    }
+  } else if (state.mode === 'boss') {
+    updateBoat(dt);
+    updateWhirlpools(dt);
+    updateTailWaves(dt);
+    updateBoss(dt);
+    if (!updateBullets(dt)) {
+      updateEnemyBullets(dt);
+      updateEnemies(dt);
+      updateObstacles(dt);
+      updatePickups(dt);
+
+      const diff = getDifficultyConfig();
+      state.enemySpawnTimer -= dt;
+      if (state.enemySpawnTimer <= 0) {
+        const roll = Math.random();
+        if (roll < 0.34) spawnEnemy('perch');
+        else if (roll < 0.62) spawnEnemy('pike');
+        else if (roll < 0.84) spawnEnemy('spitter');
+        else spawnEnemy('torpedo');
+        state.enemySpawnTimer = (2.6 - (state.boss.phase - 1) * 0.3 + Math.random() * 1.1) / diff.spawnRateMult;
+      }
+      state.obstacleSpawnTimer -= dt;
+      if (state.obstacleSpawnTimer <= 0) {
+        spawnObstacle();
+        state.obstacleSpawnTimer = 4.2 + Math.random() * 2.4;
+      }
+      state.healSpawnTimer -= dt;
+      if (state.healSpawnTimer <= 0) {
+        spawnHealPickup();
+        state.healSpawnTimer = 7.5 + Math.random() * 3.5;
+      }
+      state.specialSpawnTimer -= dt;
+      if (state.specialSpawnTimer <= 0) {
+        spawnSpecialPickup();
+        state.specialSpawnTimer = SPECIAL.pickupSpawnMin + Math.random() * (SPECIAL.pickupSpawnMax - SPECIAL.pickupSpawnMin);
+      }
+      updateHUD();
+    }
+  }
+  updateParticles(dt);
+}
+
 function loop(ts) {
   const dt = Math.min(Math.max(0, (ts - lastTs) / 1000), MAX_DT);
   lastTs = ts;
 
   if (!state.paused) {
-    if (state.hitStop > 0) {
-      state.hitStop = Math.max(0, state.hitStop - dt);
+    if (dev.enabled && dev.frozen) {
+      if (dev.stepQueue > 0) {
+        dev.stepQueue -= 1;
+        stepSimulation(1 / 60);
+      }
     } else {
-      state.time += dt;
-      updateWaterFlow(dt);
-
-      if (state.bannerTimer > 0) {
-        state.bannerTimer -= dt;
-        if (state.bannerTimer <= 0) hideBanner();
-      }
-
-      if (state.mode === 'title') {
-        state.boat.x = BOAT_CFG.startX + Math.sin(state.time * 0.9) * 18;
-        state.boat.y = BOAT_CFG.startY + Math.sin(state.time * 1.4) * 14;
-        state.boss.animTime += dt;
-        state.boss.x = BOSS_CFG.homeX + Math.sin(state.time * 1.0) * 32;
-        state.boss.y = BOSS_CFG.homeY + Math.sin(state.time * 1.5) * 26;
-        const cycle = state.time % 5.5;
-        if (cycle > 3.6) {
-          state.boss.state = 'surface_taunt';
-          state.boss.spriteKey = 'bossSmug';
-          state.boss.submerge += (0.45 - state.boss.submerge) * Math.min(1, dt * 4);
-        } else {
-          state.boss.state = 'stalk';
-          state.boss.spriteKey = Math.floor(state.boss.animTime * 4.0) % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
-          state.boss.submerge += (0.72 - state.boss.submerge) * Math.min(1, dt * 4);
-        }
-        state.boss.tilt = Math.sin(state.time * 1.8) * 0.03;
-      } else if (state.mode === 'boss') {
-        updateBoat(dt);
-        updateBoss(dt);
-        if (!updateBullets(dt)) {
-          updateEnemyBullets(dt);
-          updateEnemies(dt);
-          updateObstacles(dt);
-          updatePickups(dt);
-
-          state.enemySpawnTimer -= dt;
-          if (state.enemySpawnTimer <= 0) {
-            const roll = Math.random();
-            if (roll < 0.34) spawnEnemy('perch');
-            else if (roll < 0.62) spawnEnemy('pike');
-            else if (roll < 0.84) spawnEnemy('spitter');
-            else spawnEnemy('torpedo');
-            state.enemySpawnTimer = 2.6 - (state.boss.phase - 1) * 0.3 + Math.random() * 1.1;
-          }
-          state.obstacleSpawnTimer -= dt;
-          if (state.obstacleSpawnTimer <= 0) {
-            spawnObstacle();
-            state.obstacleSpawnTimer = 4.2 + Math.random() * 2.4;
-          }
-          state.healSpawnTimer -= dt;
-          if (state.healSpawnTimer <= 0) {
-            spawnHealPickup();
-            state.healSpawnTimer = 7.5 + Math.random() * 3.5;
-          }
-          state.specialSpawnTimer -= dt;
-          if (state.specialSpawnTimer <= 0) {
-            spawnSpecialPickup();
-            state.specialSpawnTimer = SPECIAL.pickupSpawnMin + Math.random() * (SPECIAL.pickupSpawnMax - SPECIAL.pickupSpawnMin);
-          }
-          updateHUD();
-        }
-      }
-      updateParticles(dt);
+      stepSimulation(dt);
     }
   }
 
@@ -3182,7 +4844,7 @@ function loop(ts) {
 // PAUSE & INPUT HANDLERS
 // =========================================================================
 function setPaused(paused) {
-  if (state.mode !== 'boss') return;
+  if (!isGameplayMode()) return;
   if (state.paused === paused) return;
   state.paused = paused;
   pauseOverlay.classList.toggle('hidden', !state.paused);
@@ -3199,7 +4861,14 @@ function setPaused(paused) {
 }
 
 function handleAutoPause() {
-  if (state.mode === 'boss' && !state.paused) {
+  if (dev.enabled && dev.frozen) {
+    resetInput();
+    btnFire.classList.remove('is-pressed');
+    btnDash.classList.remove('is-pressed');
+    btnSpecial.classList.remove('is-pressed');
+    return;
+  }
+  if (isGameplayMode() && !state.paused) {
     setPaused(true);
   } else {
     resetInput();
@@ -3226,6 +4895,10 @@ function toGameCoords(clientX, clientY) {
   };
 }
 
+function isSimFrozen() {
+  return dev.enabled && dev.frozen;
+}
+
 window.addEventListener(
   'pointerdown',
   (e) => {
@@ -3241,6 +4914,7 @@ window.addEventListener(
 
 canvas.addEventListener('pointerdown', (e) => {
   SFX.init();
+  if (isSimFrozen()) return;
   const pos = toGameCoords(e.clientX, e.clientY);
   if (e.pointerType === 'touch') {
     state.isTouch = true;
@@ -3257,7 +4931,7 @@ canvas.addEventListener('pointerdown', (e) => {
         pointer.dragOffsetX = 0;
         pointer.dragOffsetY = -18;
       }
-    } else if (!state.paused && state.mode === 'boss') {
+    } else if (!state.paused && isGameplayMode()) {
       requestFireShot(getAutoAimAngle());
     }
   } else {
@@ -3269,7 +4943,7 @@ canvas.addEventListener('pointerdown', (e) => {
     pointer.down = true;
     pointer.downId = e.pointerId;
     pointer.active = true;
-    if (!state.paused && state.mode === 'boss') {
+    if (!state.paused && isGameplayMode()) {
       const m = getMuzzleWorld();
       state.boat.aimAngle = Math.max(-0.95, Math.min(0.95, Math.atan2(pos.y - m.y, pos.x - m.x)));
       requestFireShot(state.boat.aimAngle);
@@ -3322,7 +4996,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   keys[e.code] = true;
-  if (!state.paused && state.mode === 'boss') {
+  if (!state.paused && isGameplayMode() && !isSimFrozen()) {
     if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDash();
     if (e.code === 'KeyR') startReload();
     if (e.code === 'KeyE') activateSpecial();
@@ -3340,6 +5014,7 @@ function handleFirePointerDown(e) {
   e.preventDefault();
   e.stopPropagation();
   SFX.init();
+  if (isSimFrozen()) return;
   if (e.pointerId === pointer.boatPointerId) return;
   btnFire.classList.add('is-pressed');
   handleFirePress(e.pointerId, getAutoAimAngle());
@@ -3354,9 +5029,10 @@ btnDash.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   SFX.init();
+  if (isSimFrozen()) return;
   pointer.dashPointerId = e.pointerId;
   btnDash.classList.add('is-pressed');
-  if (!state.paused && state.mode === 'boss') triggerDash();
+  if (!state.paused && isGameplayMode()) triggerDash();
 });
 btnDash.addEventListener('lostpointercapture', releasePointer);
 
@@ -3364,7 +5040,8 @@ btnSpecial.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   SFX.init();
-  if (!btnSpecial.disabled && !state.paused && state.mode === 'boss') {
+  if (isSimFrozen()) return;
+  if (!btnSpecial.disabled && !state.paused && isGameplayMode()) {
     btnSpecial.classList.add('is-pressed');
     activateSpecial();
   }
@@ -3375,15 +5052,74 @@ btnReload.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   SFX.init();
-  if (!state.paused && state.mode === 'boss') startReload();
+  if (isSimFrozen()) return;
+  if (!state.paused && isGameplayMode()) startReload();
 });
 
-btnStart.addEventListener('click', startBattle);
+btnStart.addEventListener('click', startLevel1);
+btnStartBossDirect.addEventListener('click', startBossDirect);
 btnRestartQuick.addEventListener('click', startBattle);
 btnRestartPause.addEventListener('click', startBattle);
 btnRestartEnd.addEventListener('click', startBattle);
+btnMenuPause.addEventListener('click', returnToMenu);
+btnMenuEnd.addEventListener('click', returnToMenu);
 btnPause.addEventListener('click', () => setPaused(!state.paused));
 btnResume.addEventListener('click', () => setPaused(false));
+
+difficultyPicker.querySelectorAll('[data-difficulty]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setDifficulty(btn.dataset.difficulty);
+  });
+});
+
+btnMenuTestToggle.addEventListener('click', () => {
+  setTestMode(!dev.enabled);
+});
+
+// Prevent DEV panel interactions from leaking into boat drag or #fireZone
+function bindDevButton(el, onClick) {
+  el.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+}
+
+bindDevButton(btnDevToggle, () => {
+  dev.panelOpen = !dev.panelOpen;
+  syncDevUI();
+});
+bindDevButton(btnDevGod, () => {
+  dev.god = !dev.god;
+  syncDevUI();
+});
+bindDevButton(btnDevFreeze, () => {
+  dev.frozen = !dev.frozen;
+  dev.stepQueue = 0;
+  if (dev.frozen) {
+    resetInput();
+    btnFire.classList.remove('is-pressed');
+    btnDash.classList.remove('is-pressed');
+    btnSpecial.classList.remove('is-pressed');
+  } else {
+    lastTs = performance.now();
+  }
+  syncDevUI();
+});
+bindDevButton(btnDevStep, () => {
+  if (dev.enabled && dev.frozen) {
+    dev.stepQueue += 1;
+  }
+});
+bindDevButton(btnDevSnap, captureSnapshot);
+bindDevButton(btnDevDbg, () => {
+  dev.debugOverlay = !dev.debugOverlay;
+  syncDevUI();
+});
+bindDevButton(btnDevTeaser, devJumpToTeaser);
+bindDevButton(btnDevBoss, devJumpToBoss);
 
 btnMute.addEventListener('click', () => {
   const muted = SFX.setMuted(!SFX.muted);
@@ -3396,6 +5132,7 @@ document.addEventListener('webkitfullscreenchange', syncFullscreenBtn);
 
 // Boot
 loadAssets();
+dev.enabled = loadInitialTestMode();
 syncFullscreenBtn();
 resetMatch('title');
 requestAnimationFrame(loop);
