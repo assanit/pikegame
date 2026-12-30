@@ -722,6 +722,18 @@ canvas {
   box-shadow: 0 0 24px rgba(253, 224, 71, 0.95);
 }
 
+.btn-fire.is-oar-mode {
+  background: linear-gradient(145deg, #f59e0b, #d97706);
+  border: 3px solid #fef08a;
+  color: #fffbeb;
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.85), 0 10px 18px rgba(0, 0, 0, 0.45);
+}
+
+.btn-fire.is-oar-mode.is-pressed {
+  background: #b45309;
+  box-shadow: 0 0 24px rgba(254, 240, 138, 0.95);
+}
+
 /* =========================================================================
    BANNER & OVERLAYS
    ========================================================================= */

@@ -214,6 +214,18 @@ const BOSS_CFG = {
   diveHitRadius: 44
 };
 
+const BOAT_GRAB_CFG = {
+  cooldown: 11.5,
+  approachDur: 0.72,
+  hardApproachDur: 0.52,
+  holdDur: 3.0,
+  tapsNeeded: { easy: 3, normal: 4, hard: 5 },
+  bonkDmgToBoss: 24,
+  bonkSpecialCharge: 22,
+  bonkStunDur: 1.15,
+  failDamage: 1
+};
+
 const LEVEL1_PACE = {
   approachDuration: 65,
   teaserDamageCapPerAppear: 0.05,
@@ -316,6 +328,17 @@ const ASSET_PATHS = {
   envLilypadSmall: './assets/env_lilypad_small.webp',
   fxWhirlpoolSpiral: './assets/fx_whirlpool_spiral.webp',
   boat: './assets/boat.png',
+  boatRowA: './assets/boat_row_a.webp',
+  boatRowB: './assets/boat_row_b.webp',
+  boatRowC: './assets/boat_row_c.webp',
+  boatShoot: './assets/boat_shoot.webp',
+  boatOarUp: './assets/boat_oar_up.webp',
+  boatOarBonk: './assets/boat_oar_bonk.webp',
+  bossGrabA: './assets/boss_pike_grab_a.webp',
+  bossGrabB: './assets/boss_pike_grab_b.webp',
+  bossTailSlam: './assets/boss_pike_tail_slam.webp',
+  bossStun: './assets/boss_pike_stun.webp',
+  fxTailWave: './assets/fx_tail_wave.webp',
   bossSwimA: './assets/boss_pike_swim_a.png',
   bossSwimB: './assets/boss_pike_swim_b.png',
   bossSmug: './assets/boss_pike_smug_clean.png',
@@ -338,11 +361,22 @@ const ASSET_PATHS = {
 // Calibrated from Step A pixel measurements so 2-frame pairs never jump on toggle
 const SPRITE_ALIGN = {
   boat: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.54 },
+  // Shared 448x368 grid across all 6 animated boat frames (0 px hull jump)
+  boatRowA: { drawScale: 1.138, anchorX: 0.472, anchorY: 0.605 },
+  boatRowB: { drawScale: 1.138, anchorX: 0.472, anchorY: 0.605 },
+  boatRowC: { drawScale: 1.138, anchorX: 0.472, anchorY: 0.605 },
+  boatShoot: { drawScale: 1.138, anchorX: 0.472, anchorY: 0.605 },
+  boatOarUp: { drawScale: 1.138, anchorX: 0.472, anchorY: 0.605 },
+  boatOarBonk: { drawScale: 1.138, anchorX: 0.472, anchorY: 0.605 },
   bossSwimA: { drawScale: 1.32, anchorX: 0.5, anchorY: 0.5 },
   bossSwimB: { drawScale: 1.32, anchorX: 0.5, anchorY: 0.5 },
   bossSmug: { drawScale: 0.96, anchorX: 0.52, anchorY: 0.46 },
   bossAttack: { drawScale: 1.06, anchorX: 0.52, anchorY: 0.46 },
   bossDive: { drawScale: 1.16, anchorX: 0.48, anchorY: 0.48 },
+  bossGrabA: { drawScale: 1.12, anchorX: 0.42, anchorY: 0.43 },
+  bossGrabB: { drawScale: 1.12, anchorX: 0.42, anchorY: 0.68 },
+  bossTailSlam: { drawScale: 1.14, anchorX: 0.5, anchorY: 0.60 },
+  bossStun: { drawScale: 1.32, anchorX: 0.5, anchorY: 0.58 },
   enemyPerch: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.515 },
   enemyPerch2: { drawScale: 0.94, anchorX: 0.5, anchorY: 0.53 },
   enemyTorpedo: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.56 },
@@ -472,8 +506,8 @@ function loadAssets() {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
-      if (key === 'boat') {
-        silhouetteCache.boatArmor = makeSilhouetteCanvas(img, '#22d3ee', 8);
+      if (key.startsWith('boat')) {
+        silhouetteCache[key + 'Armor'] = makeSilhouetteCanvas(img, '#22d3ee', 8);
       } else if (key === 'bgBankScroll') {
         riverCache.bankFeathered = makeFeatheredBankCanvas(img);
       } else if (key === 'bgRiver') {
@@ -682,6 +716,16 @@ const SFX = {
     this._noise(0.46, 550, 'lowpass', 0.19);
   },
 
+  oarBonk(finisher = false) {
+    this._tone(240, 135, 0.095, 'triangle', finisher ? 0.24 : 0.19, 0);
+    this._tone(420, 180, 0.08, 'sine', finisher ? 0.16 : 0.12, 0.005);
+    this._noise(0.065, 1150, 'bandpass', finisher ? 0.18 : 0.13, 0, 1.9);
+    if (finisher) {
+      this._tone(320, 520, 0.18, 'triangle', 0.15, 0.07);
+      this._noise(0.24, 980, 'bandpass', 0.17, 0.05, 0.75);
+    }
+  },
+
   victory() {
     [523, 659, 784, 1046].forEach((f, i) => {
       this._tone(f, f * 1.02, 0.28, 'triangle', 0.14, i * 0.11);
@@ -741,6 +785,7 @@ const btnSpecial = document.getElementById('btnSpecial');
 const specialLabel = document.getElementById('specialLabel');
 const specialSub = document.getElementById('specialSub');
 const btnFire = document.getElementById('btnFire');
+const btnFireLabel = btnFire.querySelector('.btn-fire-label');
 const banner = document.getElementById('banner');
 const bannerText = document.getElementById('bannerText');
 const startOverlay = document.getElementById('startOverlay');
@@ -1037,6 +1082,7 @@ function createTeaserState() {
     whirlpoolsSpawned: false,
     tailWavesSpawned: 0,
     tailWaveTimer: 0,
+    tailSlamTimer: 0,
     singleLaneY: getRiverSpan(BOSS_CFG.homeX).mid
   };
 }
@@ -1085,7 +1131,10 @@ function createBoat() {
     aimAngle: 0,
     dashTimer: 0,
     dashCd: 0,
-    shieldInvulnTimer: 0
+    shieldInvulnTimer: 0,
+    rowPhase: 0,
+    shootAnimTimer: 0,
+    oarBonkTimer: 0
   };
 }
 
@@ -1098,7 +1147,7 @@ function createBoss() {
     hp: diff.bossHp,
     maxHp: diff.bossHp,
     phase: 1,
-    // stalk | surface_taunt | wave_volley | lunge_warn | lunge_dash | dive_approach | breach_jump | stun
+    // stalk | surface_taunt | wave_volley | lunge_warn | lunge_dash | boat_grab | dive_approach | breach_jump | stun
     state: 'stalk',
     diveSub: 'plunge', // plunge | track | lock
     diveSurfaceY: BOSS_CFG.homeY,
@@ -1119,9 +1168,25 @@ function createBoss() {
     warnX: BOAT_CFG.startX + 40,
     warnY: BOAT_CFG.startY,
     spriteKey: 'bossSwimA',
+    grabSub: 'none', // none | approach | latch
+    grabTimer: 0,
+    grabTaps: 0,
+    grabTapsNeeded: BOAT_GRAB_CFG.tapsNeeded.normal,
+    grabCd: 3.5,
+    stunDurOverride: 0,
+    tailSlamTimer: 0,
     _divePopupCd: 0,
     _lastNudgeShotId: null
   };
+}
+
+function isBoatGrabbed() {
+  return (
+    state.mode === 'boss' &&
+    state.boss.active &&
+    state.boss.state === 'boat_grab' &&
+    state.boss.grabSub === 'latch'
+  );
 }
 
 function buildBossCircles(cx, cy, scale, tilt, spriteKey, isDeepDive, isStun) {
@@ -1150,6 +1215,30 @@ function buildBossCircles(cx, cy, scale, tilt, spriteKey, isDeepDive, isStun) {
       { part: 'head', lx: -64, ly: 38, r: 32 },
       { part: 'torso', lx: 0, ly: -2, r: 38 },
       { part: 'tail', lx: 68, ly: -34, r: 30 }
+    ];
+  } else if (spriteKey === 'bossStun') {
+    local = [
+      { part: 'head', lx: -76, ly: 0, r: 35 * stunMult },
+      { part: 'torso', lx: 4, ly: 2, r: 42 * stunMult },
+      { part: 'tail', lx: 84, ly: -2, r: 32 * stunMult }
+    ];
+  } else if (spriteKey === 'bossTailSlam') {
+    local = [
+      { part: 'head', lx: -74, ly: 24, r: 35 },
+      { part: 'torso', lx: 3, ly: 4, r: 42 },
+      { part: 'tail', lx: 76, ly: -33, r: 34 }
+    ];
+  } else if (spriteKey === 'bossGrabA') {
+    local = [
+      { part: 'head', lx: -53, ly: 2, r: 36 },
+      { part: 'torso', lx: 23, ly: -3, r: 42 },
+      { part: 'tail', lx: 94, ly: 11, r: 32 }
+    ];
+  } else if (spriteKey === 'bossGrabB') {
+    local = [
+      { part: 'head', lx: -53, ly: -1, r: 36 },
+      { part: 'torso', lx: 23, ly: 1, r: 42 },
+      { part: 'tail', lx: 94, ly: -31, r: 32 }
     ];
   } else {
     local = [
@@ -1418,7 +1507,8 @@ function resetInput() {
 
 function clearButtonStates() {
   btnDash.classList.remove('is-pressed', 'is-active-dash', 'is-cooldown');
-  btnFire.classList.remove('is-pressed', 'is-special-mode');
+  btnFire.classList.remove('is-pressed', 'is-special-mode', 'is-oar-mode');
+  if (btnFireLabel) btnFireLabel.textContent = '🔥 ВОГОНЬ';
   btnSpecial.classList.remove('is-pressed', 'is-ready', 'is-active-special');
   btnSpecial.classList.add('is-charging');
   btnSpecial.disabled = true;
@@ -1550,6 +1640,11 @@ function returnToMenu() {
 
 function endBattle(victory) {
   state.mode = victory ? 'victory' : 'gameover';
+  if (state.boss) {
+    state.boss.grabSub = 'none';
+    state.boss.grabTimer = 0;
+  }
+  if (state.boat) state.boat.oarBonkTimer = 0;
   hideBanner();
   resetInput();
   clearButtonStates();
@@ -1902,7 +1997,10 @@ function updateHUD() {
     specialHudText.textContent = `СПЕЦ ${pct}%`;
   }
 
-  btnFire.classList.toggle('is-special-mode', state.specialActive);
+  const grabbed = isBoatGrabbed();
+  btnFire.classList.toggle('is-oar-mode', grabbed);
+  btnFire.classList.toggle('is-special-mode', !grabbed && state.specialActive);
+  if (btnFireLabel) btnFireLabel.textContent = grabbed ? '🪵 ВЕСЛО!' : '🔥 ВОГОНЬ';
   btnReload.classList.toggle('is-locked', state.specialActive);
   btnReload.disabled = state.specialActive;
 
@@ -1986,6 +2084,7 @@ function getAutoAimAngle() {
 }
 
 function startReload(force = false) {
+  if (isBoatGrabbed()) return false;
   const b = state.boat;
   if (!force && state.specialActive) return false;
   if (b.reloading || (!force && b.ammo >= WEAPON.magSize)) return false;
@@ -1998,7 +2097,7 @@ function startReload(force = false) {
 }
 
 function activateSpecial() {
-  if (!isGameplayMode() || state.paused || state.specialActive || state.specialCharge < SPECIAL.maxCharge) {
+  if (!isGameplayMode() || state.paused || isBoatGrabbed() || state.specialActive || state.specialCharge < SPECIAL.maxCharge) {
     return false;
   }
   const b = state.boat;
@@ -2076,6 +2175,7 @@ function fireShotgun(forceAngle = null) {
     b.fireCd = cfg.fireCooldown;
     b.recoil = 1;
     b.muzzleTimer = WEAPON.muzzleTimer;
+    b.shootAnimTimer = 0.1;
     state.shake = Math.max(state.shake, cfg.shake);
     SFX.buckshotFire();
 
@@ -2135,6 +2235,7 @@ function fireShotgun(forceAngle = null) {
   b.fireCd = WEAPON.fireCooldown;
   b.recoil = 1;
   b.muzzleTimer = WEAPON.muzzleTimer;
+  b.shootAnimTimer = 0.1;
   state.shake = Math.max(state.shake, WEAPON.shake);
   SFX.shotgun();
 
@@ -2143,8 +2244,87 @@ function fireShotgun(forceAngle = null) {
   return true;
 }
 
+function applyBossBonkDamage(amount, hitX, hitY) {
+  const boss = state.boss;
+  boss.hp = Math.max(0, boss.hp - amount);
+  state.score += Math.round(amount);
+  spawnSplash(hitX, hitY, 10, 125, '#fde047', 3.0, 14);
+  const pct = boss.hp / boss.maxHp;
+  if (boss.phase === 1 && pct <= BOSS_CFG.phase2Threshold) {
+    boss.phase = 2;
+    state.hitStop = 0.08;
+    state.shake = 13;
+    SFX.roar();
+    showBanner('ФАЗА 2: ЩУКА ЛЮТУЄ! БІЛЬШЕ РИБ!', 2.2);
+    spawnPopup(boss.x, hitY - 72, 'ЛЮТЬ!', '#fb923c', 22);
+  } else if (boss.phase === 2 && pct <= BOSS_CFG.phase3Threshold) {
+    boss.phase = 3;
+    state.hitStop = 0.1;
+    state.shake = 17;
+    SFX.roar();
+    showBanner('ФАЗА 3: ОСТАННІЙ ШАЛЕНИЙ БІЙ!', 2.3);
+    spawnPopup(boss.x, hitY - 72, 'ШАЛЕНСТВО!', '#f43f5e', 24);
+  } else if (boss.hp <= 0) {
+    state.score += BOSS_CFG.killScore;
+    boss.active = false;
+    state.enemies = [];
+    state.enemyBullets = [];
+    spawnSplash(boss.x, hitY + 12, 32, 260, '#e0f7ff', 4.6, 48);
+    spawnSplash(boss.x, hitY + 6, 18, 195, '#fde047', 3.8, 36);
+    endBattle(true);
+    return true;
+  }
+  return false;
+}
+
+function performOarBonk() {
+  if (!isBoatGrabbed() || state.paused || (isSimFrozen() && !botStepping)) return false;
+  const b = state.boat;
+  const boss = state.boss;
+  b.oarBonkTimer = 0.14;
+  boss.grabTaps += 1;
+  boss.hurtFlash = 0.12;
+  state.shake = Math.max(state.shake, 5.5);
+  spawnSplash(b.x + 84, b.y - 12, 8, 120, '#fde047', 3.2, 10);
+
+  if (boss.grabTaps < boss.grabTapsNeeded) {
+    SFX.oarBonk(false);
+    spawnPopup(b.x + 54, b.y - 58, `БОНК! ${boss.grabTaps}/${boss.grabTapsNeeded}`, '#fde047', 16);
+  } else {
+    SFX.oarBonk(true);
+    boss.grabSub = 'none';
+    boss.grabTimer = 0;
+    boss.grabCd = BOAT_GRAB_CFG.cooldown;
+    b.fireBufferTimer = 0;
+    b.fireBufferAngle = null;
+    pointer.fireBtnDown = false;
+    pointer.down = false;
+
+    if (applyBossBonkDamage(BOAT_GRAB_CFG.bonkDmgToBoss, boss.x - 40, boss.y)) {
+      return true;
+    }
+    if (!state.specialActive && addSpecialCharge(BOAT_GRAB_CFG.bonkSpecialCharge)) {
+      SFX.specialReady();
+      spawnPopup(b.x, b.y - 62, 'СПЕЦ ГОТОВИЙ! 🔥', '#fde047', 16);
+    }
+    boss.x = Math.min(BOSS_CFG.maxX, Math.max(boss.x + 85, b.x + 210));
+    boss.state = 'stun';
+    boss.stateT = 0;
+    boss.stunDurOverride = BOAT_GRAB_CFG.bonkStunDur;
+    boss.spriteKey = isImgReady('bossStun') ? 'bossStun' : 'bossSmug';
+    b.invuln = Math.max(b.invuln, 0.45);
+    state.shake = Math.max(state.shake, 11);
+    spawnSplash(boss.x - 16, boss.y + 8, 20, 185, '#e0f7ff', 4.0, 36);
+    spawnRipple(boss.x - 10, boss.y + 12, 16, 98, 'rgba(253, 224, 71, 0.85)', 3.6);
+    spawnPopup(boss.x - 20, boss.y - 74, 'БОНК! ВІДБИТО!', '#fde047', 18);
+    updateHUD();
+  }
+  return true;
+}
+
 function requestFireShot(forceAngle = null) {
   if (state.paused || !isGameplayMode() || (isSimFrozen() && !botStepping)) return false;
+  if (isBoatGrabbed()) return performOarBonk();
   const b = state.boat;
   if (fireShotgun(forceAngle)) {
     b.fireBufferTimer = 0;
@@ -2183,6 +2363,7 @@ function releaseFirePointer(pointerId) {
 }
 
 function triggerDash() {
+  if (isBoatGrabbed()) return false;
   const b = state.boat;
   if (b.dashCd > 0 || b.dashTimer > 0) return false;
   b.dashTimer = DASH.boostDur;
@@ -2727,6 +2908,7 @@ function startTeaser(which) {
   t.whirlpoolsSpawned = false;
   t.tailWavesSpawned = 0;
   t.tailWaveTimer = 0.12;
+  t.tailSlamTimer = 0;
   t.singleLaneY = Math.max(
     span.top + span.height * 0.2,
     Math.min(span.bottom - span.height * 0.2, state.boat.y)
@@ -2748,6 +2930,7 @@ function updateTeaser(dt) {
   t.phaseT += dt;
   t.animTime += dt;
   if (t.hurtFlash > 0) t.hurtFlash = Math.max(0, t.hurtFlash - dt);
+  if (t.tailSlamTimer > 0) t.tailSlamTimer = Math.max(0, t.tailSlamTimer - dt);
 
   // Body bump check while near surface
   if (t.phase !== 'dive' && Math.hypot(t.x - b.x, t.y - b.y) < BOSS_CFG.bumpRadius * t.scale + 16) {
@@ -2770,7 +2953,12 @@ function updateTeaser(dt) {
       t.spriteKey = 'bossSwimA';
     }
   } else if (t.phase === 'windup') {
-    t.spriteKey = Math.floor(t.animTime * 7.5) % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
+    const showTailWindup = !isHardMode() && cfg.windupDur - t.phaseT <= 0.32 && isImgReady('bossTailSlam');
+    t.spriteKey = showTailWindup
+      ? 'bossTailSlam'
+      : Math.floor(t.animTime * 7.5) % 2 === 0
+      ? 'bossSwimA'
+      : 'bossSwimB';
     t.submerge += (0.58 - t.submerge) * Math.min(1, dt * 5);
     t.tilt = Math.sin(t.animTime * 8) * 0.06;
     if (Math.random() < dt * 18) {
@@ -2780,11 +2968,17 @@ function updateTeaser(dt) {
       t.phase = 'strike';
       t.phaseT = 0;
       t.tailWaveTimer = 0.08;
+      t.tailSlamTimer = 0.42;
       spawnSplash(t.x + 76, t.y + 12, 22, 185, '#e0f7ff', 5);
       spawnRipple(t.x + 40, t.y + 14, 16, 98, 'rgba(224,247,255,0.82)', 3.2);
     }
   } else if (t.phase === 'strike') {
-    t.spriteKey = Math.floor(t.animTime * 9.0) % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
+    t.spriteKey =
+      t.tailSlamTimer > 0 && isImgReady('bossTailSlam')
+        ? 'bossTailSlam'
+        : Math.floor(t.animTime * 9.0) % 2 === 0
+        ? 'bossSwimA'
+        : 'bossSwimB';
     t.submerge += (0.54 - t.submerge) * Math.min(1, dt * 5);
     t.tilt = Math.sin(t.animTime * 11) * 0.07;
 
@@ -2831,6 +3025,7 @@ function updateTeaser(dt) {
         }
         t.tailWavesSpawned += 1;
         t.tailWaveTimer = cfg.tailWaveInterval;
+        t.tailSlamTimer = 0.34;
         spawnSplash(t.x + 70, t.y + 10, 18, 175, '#e0f7ff', 4.8);
       }
     }
@@ -3133,9 +3328,12 @@ function updateBoat(dt) {
   if (b.fireBufferTimer > 0) b.fireBufferTimer = Math.max(0, b.fireBufferTimer - dt);
   if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - dt * 7);
   if (b.muzzleTimer > 0) b.muzzleTimer = Math.max(0, b.muzzleTimer - dt);
+  if (b.shootAnimTimer > 0) b.shootAnimTimer = Math.max(0, b.shootAnimTimer - dt);
+  if (b.oarBonkTimer > 0) b.oarBonkTimer = Math.max(0, b.oarBonkTimer - dt);
   if (b.dashCd > 0) b.dashCd = Math.max(0, b.dashCd - dt);
 
-  if (b.reloading) {
+  const grabbed = isBoatGrabbed();
+  if (b.reloading && !grabbed) {
     b.reloadTimer -= dt;
     if (b.reloadTimer <= 0) {
       b.reloading = false;
@@ -3168,7 +3366,7 @@ function updateBoat(dt) {
     mx /= mLen;
     my /= mLen;
   }
-  const moveSpd = BOAT_CFG.speed * speedMult;
+  const moveSpd = BOAT_CFG.speed * speedMult * (grabbed ? 0.14 : 1);
   const targetVx = mx * moveSpd;
   const targetVy = my * moveSpd;
   const isDecelX = Math.abs(mx) < 0.001 || (targetVx * b.vx >= 0 && Math.abs(targetVx) < Math.abs(b.vx) - 1);
@@ -3192,8 +3390,9 @@ function updateBoat(dt) {
   b.x += b.vx * dt;
   b.y += b.vy * dt;
 
-  // Clamp boat inside left river channel
-  b.x = Math.max(BOAT_CFG.minX, Math.min(BOAT_CFG.maxX, b.x));
+  // Clamp boat inside left river channel (keep biting pike in viewport when grabbed)
+  const clampMaxX = grabbed ? Math.min(BOAT_CFG.maxX, W - 290) : BOAT_CFG.maxX;
+  b.x = Math.max(BOAT_CFG.minX, Math.min(clampMaxX, b.x));
   const minY = getRiverTopY(b.x) + 18;
   const maxY = getRiverBottomY(b.x) - 24;
   b.y = Math.max(minY, Math.min(maxY, b.y));
@@ -3201,6 +3400,12 @@ function updateBoat(dt) {
   // Tilt smoothly with vertical motion
   const targetTilt = Math.max(-0.13, Math.min(0.13, b.vy * 0.00032));
   b.tilt += (targetTilt - b.tilt) * (1 - Math.exp(-8 * dt));
+
+  // Advance rowing cycle speed smoothly from idle drift -> cruising -> dash boost
+  const boatSpd = Math.hypot(b.vx, b.vy);
+  const spdNorm = Math.min(1.5, boatSpd / BOAT_CFG.speed);
+  const rowHz = isDashing ? 11.5 : 2.2 + spdNorm * 5.8;
+  b.rowPhase = (b.rowPhase + dt * rowHz) % 4;
 
   // Stern foam wake puffs & ripples (stronger during shield-wave boost)
   const wakeEmitRate = isBoosted ? 26 : 12;
@@ -3224,20 +3429,22 @@ function updateBoat(dt) {
     b.aimAngle = getAutoAimAngle();
   }
 
-  // Consume buffered tap on first ready frame
-  if (bufferBefore > 0 && bufferBefore + 1e-6 >= readyIn && !state.paused && isGameplayMode() && b.fireCd <= 0 && !b.reloading) {
-    const angle = b.fireBufferAngle !== null ? b.fireBufferAngle : state.isTouch ? getAutoAimAngle() : b.aimAngle;
-    b.fireBufferTimer = 0;
-    b.fireBufferAngle = null;
-    fireShotgun(angle);
-  } else if (b.fireBufferTimer <= 0) {
-    b.fireBufferAngle = null;
-  }
+  // Consume buffered tap on first ready frame (paused while grabbed)
+  if (!grabbed) {
+    if (bufferBefore > 0 && bufferBefore + 1e-6 >= readyIn && !state.paused && isGameplayMode() && b.fireCd <= 0 && !b.reloading) {
+      const angle = b.fireBufferAngle !== null ? b.fireBufferAngle : state.isTouch ? getAutoAimAngle() : b.aimAngle;
+      b.fireBufferTimer = 0;
+      b.fireBufferAngle = null;
+      fireShotgun(angle);
+    } else if (b.fireBufferTimer <= 0) {
+      b.fireBufferAngle = null;
+    }
 
-  // Hold-to-fire ONLY during active "Картеч"
-  if (state.specialActive && state.specialAmmo > 0 && isGameplayMode()) {
-    if (pointer.fireBtnDown) fireShotgun(getAutoAimAngle());
-    else if (!state.isTouch && pointer.down) fireShotgun(b.aimAngle);
+    // Hold-to-fire ONLY during active "Картеч"
+    if (state.specialActive && state.specialAmmo > 0 && isGameplayMode()) {
+      if (pointer.fireBtnDown) fireShotgun(getAutoAimAngle());
+      else if (!state.isTouch && pointer.down) fireShotgun(b.aimAngle);
+    }
   }
 }
 
@@ -3267,11 +3474,15 @@ function updateBoss(dt) {
   boss.stateT += dt;
   boss.animTime += dt;
   if (boss.hurtFlash > 0) boss.hurtFlash = Math.max(0, boss.hurtFlash - dt);
+  if (boss.tailSlamTimer > 0) boss.tailSlamTimer = Math.max(0, boss.tailSlamTimer - dt);
+  if (boss.phase >= 2 && boss.state !== 'boat_grab' && boss.grabCd > 0) {
+    boss.grabCd = Math.max(0, boss.grabCd - dt);
+  }
   if (boss._divePopupCd > 0) boss._divePopupCd = Math.max(0, boss._divePopupCd - dt);
   if (boss.state !== 'dive_approach') boss.diveRemainingSec = 0;
 
   const isDeep = boss.state === 'dive_approach' && (boss.diveSub === 'track' || boss.diveSub === 'lock' || boss.depth >= 0.55);
-  if (!isDeep && boss.state !== 'breach_jump' && Math.hypot(boss.x - b.x, boss.y - b.y) < BOSS_CFG.bumpRadius * boss.scale + 18) {
+  if (!isDeep && boss.state !== 'breach_jump' && boss.state !== 'boat_grab' && Math.hypot(boss.x - b.x, boss.y - b.y) < BOSS_CFG.bumpRadius * boss.scale + 18) {
     damageBoat(1, 'ТАРАН ЩУКИ!');
   }
 
@@ -3315,18 +3526,40 @@ function updateBoss(dt) {
         boss.spriteKey = 'bossSwimA';
         spawnPopup(boss.x, boss.y - 72, 'ХВИЛІ!', '#bae6fd', 17);
       } else if (r < 0.78) {
-        boss.laneY = Math.max(getRiverTopY(boss.x) + 34, Math.min(getRiverBottomY(boss.x) - 36, b.y));
-        boss.spriteKey = 'bossSwimA';
-        boss.stateT = 0;
-        if (hard) {
-          // Skip lunge_warn telegraph on "Хижак"
-          boss.state = 'lunge_dash';
-          boss.hardLungeAlignT = 0.18;
-          SFX.roar();
-          spawnSplash(boss.x + 28, boss.y + 22, 16, 175, '#e0f7ff', 4.0, 34);
+        const canGrab =
+          boss.phase >= 2 &&
+          boss.grabCd <= 0 &&
+          b.invuln <= 0 &&
+          b.dashTimer <= 0 &&
+          b.shieldInvulnTimer <= 0 &&
+          Math.random() < 0.42;
+        if (canGrab) {
+          boss.state = 'boat_grab';
+          boss.grabSub = 'approach';
+          boss.stateT = 0;
+          boss.grabTaps = 0;
+          boss.grabTapsNeeded = BOAT_GRAB_CFG.tapsNeeded[state.difficulty] || 4;
+          boss.grabTimer = BOAT_GRAB_CFG.holdDur;
+          boss.grabCd = BOAT_GRAB_CFG.cooldown;
+          boss.spriteKey = 'bossSwimA';
+          if (!hard) {
+            spawnPopup(boss.x, boss.y - 72, 'ЗАХВАТ!', '#fbbf24', 18);
+            spawnRipple(boss.x - 10, boss.y + 8, 12, 68, 'rgba(251, 191, 36, 0.72)', 2.8);
+          }
         } else {
-          boss.state = 'lunge_warn';
-          spawnPopup(boss.x, boss.y - 72, 'ТАРАН!', '#fda4af', 18);
+          boss.laneY = Math.max(getRiverTopY(boss.x) + 34, Math.min(getRiverBottomY(boss.x) - 36, b.y));
+          boss.spriteKey = 'bossSwimA';
+          boss.stateT = 0;
+          if (hard) {
+            // Skip lunge_warn telegraph on "Хижак"
+            boss.state = 'lunge_dash';
+            boss.hardLungeAlignT = 0.18;
+            SFX.roar();
+            spawnSplash(boss.x + 28, boss.y + 22, 16, 175, '#e0f7ff', 4.0, 34);
+          } else {
+            boss.state = 'lunge_warn';
+            spawnPopup(boss.x, boss.y - 72, 'ТАРАН!', '#fda4af', 18);
+          }
         }
       } else {
         boss.state = 'surface_taunt';
@@ -3372,7 +3605,10 @@ function updateBoss(dt) {
     }
   } else if (boss.state === 'wave_volley') {
     const fIdx = Math.floor(boss.animTime * 7.0) % 2;
-    boss.spriteKey = fIdx === 0 ? 'bossSwimA' : 'bossSwimB';
+    const showSlam =
+      isImgReady('bossTailSlam') &&
+      (boss.tailSlamTimer > 0 || (!hard && boss.waveCount === 0 && boss.stateT < 0.2));
+    boss.spriteKey = showSlam ? 'bossTailSlam' : fIdx === 0 ? 'bossSwimA' : 'bossSwimB';
     boss.depth = 0;
     boss.jumpH = 0;
     boss.submerge += (0.5 - boss.submerge) * Math.min(1, dt * 6);
@@ -3381,6 +3617,7 @@ function updateBoss(dt) {
     const maxVolleys = boss.phase === 1 ? 2 : 3;
     if (boss.stateT >= boss.waveCount * interval && boss.waveCount < maxVolleys) {
       boss.waveCount += 1;
+      boss.tailSlamTimer = 0.24;
       const baseAngle = Math.atan2(b.y - boss.y, b.x - (boss.x - 52));
       const count = boss.phase === 1 ? 4 : boss.phase === 2 ? 5 : 6;
       const spread = boss.phase === 1 ? 0.82 : 1.08;
@@ -3446,6 +3683,88 @@ function updateBoss(dt) {
       boss.stateT = 0;
       boss.tilt = 0;
       boss.submerge = 0.74;
+    }
+  } else if (boss.state === 'boat_grab') {
+    const approachDur = hard ? BOAT_GRAB_CFG.hardApproachDur : BOAT_GRAB_CFG.approachDur;
+    const targetX = b.x + 150;
+    const targetY = b.y + 6;
+    if (boss.grabSub === 'approach') {
+      const fIdx = Math.floor(boss.animTime * 8.5) % 2;
+      boss.spriteKey = fIdx === 0 ? 'bossSwimA' : 'bossSwimB';
+      boss.depth = 0;
+      boss.jumpH = 0;
+      boss.submerge += (0.46 - boss.submerge) * Math.min(1, dt * 8);
+      boss.scale += (1 - boss.scale) * Math.min(1, dt * 8);
+      const followRate = hard ? 8.5 : 6.2;
+      boss.x += (targetX - boss.x) * Math.min(1, dt * followRate);
+      boss.y += (targetY - boss.y) * Math.min(1, dt * followRate);
+      boss.tilt = Math.max(-0.14, Math.min(0.14, (targetY - boss.y) * 0.002));
+      if (Math.random() < dt * 16) {
+        spawnRipple(boss.x + 56, boss.y + 12, 8, 42, 'rgba(224,247,255,0.52)', 2.0);
+      }
+      if (boss.stateT >= approachDur || Math.hypot(boss.x - targetX, boss.y - targetY) < 28) {
+        if (b.shieldInvulnTimer > 0 || b.dashTimer > 0) {
+          boss.state = 'stalk';
+          boss.grabSub = 'none';
+          boss.stateT = 0;
+          boss.tilt = 0;
+          spawnPopup(b.x, b.y - 54, 'ВІДБИТО!', '#67e8f9', 16);
+          spawnSplash(b.x + 68, b.y, 14, 150, '#67e8f9', 3.6);
+        } else {
+          boss.grabSub = 'latch';
+          boss.stateT = 0;
+          boss.grabTimer = BOAT_GRAB_CFG.holdDur;
+          boss.grabTaps = 0;
+          b.x = Math.max(BOAT_CFG.minX, Math.min(Math.min(BOAT_CFG.maxX, W - 290), b.x));
+          b.fireBufferTimer = 0;
+          b.fireBufferAngle = null;
+          b.shootAnimTimer = 0;
+          b.oarBonkTimer = 0;
+          boss.x = b.x + 150;
+          boss.y = b.y + 6;
+          boss.spriteKey = isImgReady('bossGrabA') ? 'bossGrabA' : 'bossAttack';
+          SFX.roar();
+          state.shake = Math.max(state.shake, 9);
+          spawnSplash(b.x + 82, b.y + 10, 14, 145, '#e0f7ff', 3.8);
+          updateHUD();
+        }
+      }
+    } else if (boss.grabSub === 'latch') {
+      const fIdx = Math.floor(boss.animTime * 9.0) % 2;
+      boss.spriteKey = fIdx === 0
+        ? (isImgReady('bossGrabA') ? 'bossGrabA' : 'bossAttack')
+        : (isImgReady('bossGrabB') ? 'bossGrabB' : 'bossAttack');
+      boss.x = b.x + 150 + Math.sin(state.time * 28) * 3.5;
+      boss.y = b.y + 6 + Math.cos(state.time * 24) * 2.5;
+      boss.depth = 0;
+      boss.jumpH = 0;
+      boss.submerge = 0.44;
+      boss.scale = 1;
+      boss.tilt = Math.sin(state.time * 22) * 0.045;
+      boss.grabTimer -= dt;
+      if (Math.random() < dt * 14) {
+        spawnSplash(b.x + 80, b.y + 16, 1, 95, '#e0f7ff', 2.8, 12);
+      }
+      if (boss.grabTimer <= 0) {
+        boss.grabSub = 'none';
+        boss.grabTimer = 0;
+        b.oarBonkTimer = 0;
+        b.fireBufferTimer = 0;
+        b.fireBufferAngle = null;
+        pointer.fireBtnDown = false;
+        damageBoat(BOAT_GRAB_CFG.failDamage, 'ЗАХВАТ ЩУКИ!');
+        if (isGameplayMode()) {
+          boss.x = Math.min(BOSS_CFG.maxX, Math.max(boss.x + 70, b.x + 195));
+          boss.state = 'dive_approach';
+          boss.diveSub = 'plunge';
+          boss.diveSurfaceY = boss.y;
+          boss.stateT = 0;
+          boss.spriteKey = 'bossDive';
+          SFX.splash(true);
+          spawnSplash(boss.x - 16, boss.y + 18, 16, 155, '#bae6fd', 4.0, 34);
+          updateHUD();
+        }
+      }
     }
   } else if (boss.state === 'dive_approach') {
     const plungeDur = hard ? BOSS_CFG.hardDivePlungeDur : BOSS_CFG.divePlungeDur;
@@ -3596,7 +3915,8 @@ function updateBoss(dt) {
       boss.scale = 1;
       boss.tilt = 0;
       boss.submerge = 0.46;
-      boss.spriteKey = 'bossSmug';
+      boss.stunDurOverride = 0;
+      boss.spriteKey = isImgReady('bossStun') ? 'bossStun' : 'bossSmug';
       state.shake = Math.max(state.shake, 9);
       SFX.splash(true);
       spawnSplash(boss.x, boss.warnY + 18, 20, 195, '#e0f7ff', 4.0, 38);
@@ -3604,14 +3924,15 @@ function updateBoss(dt) {
       spawnPopup(boss.x, boss.y - 78, 'ВІДКРИТА! СТРІЛЯЙ!', '#86efac', 16);
     }
   } else if (boss.state === 'stun') {
-    boss.spriteKey = 'bossSmug';
+    boss.spriteKey = isImgReady('bossStun') ? 'bossStun' : 'bossSmug';
     boss.depth = 0;
     boss.jumpH = 0;
     boss.submerge += (0.46 - boss.submerge) * Math.min(1, dt * 6);
     boss.tilt = Math.sin(boss.stateT * 7.5) * 0.08;
-    if (boss.stateT >= diff.stunDur) {
+    if (boss.stateT >= (boss.stunDurOverride || diff.stunDur)) {
       boss.state = 'stalk';
       boss.stateT = 0;
+      boss.stunDurOverride = 0;
       boss.tilt = 0;
     }
   }
@@ -4851,7 +5172,11 @@ function drawBoat() {
   }
 
   const bobY = Math.sin(state.time * 2.8) * 3.5;
-  const rx = -b.recoil * 7;
+  const grabbed = isBoatGrabbed();
+  const grabShakeScale = grabbed ? (b.oarBonkTimer > 0 ? 4.2 : 2.2) : 0;
+  const gx = grabbed ? Math.sin(state.time * 42) * grabShakeScale : 0;
+  const gy = grabbed ? Math.cos(state.time * 36) * (grabShakeScale * 0.55) : 0;
+  const rx = -b.recoil * 7 + gx;
   const isDashing = b.dashTimer > 0;
   const isBoosted = isDashing || b.shieldInvulnTimer > 0;
 
@@ -4917,15 +5242,28 @@ function drawBoat() {
     ctx.restore();
   }
 
-  const drew = drawWaterClippedSprite('boat', b.x + rx, b.y + bobY, BOAT_CFG.drawW, {
+  const rowSeq = ['boatRowA', 'boatRowB', 'boatRowC', 'boatRowB'];
+  const desiredBoatKey = grabbed
+    ? b.oarBonkTimer > 0
+      ? 'boatOarBonk'
+      : 'boatOarUp'
+    : b.shootAnimTimer > 0
+    ? 'boatShoot'
+    : rowSeq[Math.floor(b.rowPhase) % 4];
+  const boatKey = isImgReady(desiredBoatKey) ? desiredBoatKey : 'boat';
+  const boatOutlineKey =
+    b.armor > 0 ? (silhouetteCache[boatKey + 'Armor'] ? boatKey + 'Armor' : 'boatArmor') : null;
+
+  const drew = drawWaterClippedSprite(boatKey, b.x + rx, b.y + bobY + gy, BOAT_CFG.drawW, {
     tilt: b.tilt,
     submerge: 0.18,
+    surfaceY: b.y + bobY + 29,
     tintAlpha: 0.56,
     submergedAlpha: 0.82,
     rippleAmp: 1.6,
     collarHalfW: 66,
     collarWake: isDashing ? 1.55 : 1.0,
-    outlineKey: b.armor > 0 ? 'boatArmor' : null,
+    outlineKey: boatOutlineKey,
     outlinePad: 8
   });
 
@@ -4939,7 +5277,7 @@ function drawBoat() {
   }
 
   // Muzzle flash at bow shotgun barrel
-  if (b.muzzleTimer > 0) {
+  if (b.muzzleTimer > 0 && !grabbed) {
     const m = getMuzzleWorld();
     ctx.save();
     ctx.translate(m.x, m.y);
@@ -4954,6 +5292,38 @@ function drawBoat() {
     ctx.lineTo(22, 10);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
+  }
+
+  // Compact grab escape prompt pill above boat during boat_grab
+  if (grabbed) {
+    const boss = state.boss;
+    const py = Math.max(getRiverTopY(b.x) + 26, b.y - 84);
+    const pillW = 148;
+    const pillH = 30;
+    const frac = Math.max(0, Math.min(1, boss.grabTimer / BOAT_GRAB_CFG.holdDur));
+    const pulse = 0.82 + Math.sin(state.time * 18) * 0.18;
+    ctx.save();
+    ctx.translate(b.x, py);
+    ctx.fillStyle = 'rgba(2, 12, 20, 0.86)';
+    ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🪵 ВЕСЛО! ${boss.grabTaps}/${boss.grabTapsNeeded}`, 0, -3);
+
+    const barW = pillW - 18;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.fillRect(-barW / 2, 7, barW, 4);
+    ctx.fillStyle = frac < 0.35 ? '#fb7185' : '#fbbf24';
+    ctx.fillRect(-barW / 2, 7, barW * frac, 4);
     ctx.restore();
   }
 }
@@ -5044,23 +5414,30 @@ function drawBoss() {
 
   const isSwimPair = key === 'bossSwimA' || key === 'bossSwimB';
   const isSmug = key === 'bossSmug';
+  const isStunPose = key === 'bossStun';
+  const isTailSlamPose = key === 'bossTailSlam';
+  const isGrabPose = key === 'bossGrabA' || key === 'bossGrabB';
+  const isLatched = boss.state === 'boat_grab' && boss.grabSub === 'latch';
   const undulFreq = boss.state === 'lunge_dash' ? 14 : boss.state === 'wave_volley' ? 11.5 : 7.5;
   const undulAmp = boss.state === 'lunge_dash' ? 10 : boss.state === 'wave_volley' ? 9 : 7.5;
-  const wake = boss.state === 'lunge_dash' ? 1.65 : boss.state === 'wave_volley' ? 1.35 : 1.05;
+  const wake = boss.state === 'lunge_dash' ? 1.65 : boss.state === 'wave_volley' ? 1.35 : isLatched ? 1.45 : 1.05;
+  const poseRefH = isSwimPair || isStunPose ? 92 : isTailSlamPose || isGrabPose ? 110 : 165;
+  const poseCollarW = isSwimPair || isSmug || isStunPose ? 96 : isTailSlamPose ? 92 : isGrabPose ? 88 : 68;
 
   const drew = drawWaterClippedSprite(key, boss.x, boss.y + bobY, BOSS_CFG.drawW, {
     scale: boss.scale,
     alpha: 1,
     tilt: boss.tilt,
     submerge: boss.submerge,
-    refH: isSwimPair ? 92 : 165,
+    surfaceY: isLatched ? state.boat.y + Math.sin(state.time * 2.8) * 3.5 + 29 : null,
+    refH: poseRefH,
     tintAlpha: boss.state === 'stalk' ? 0.68 : 0.6,
     submergedAlpha: 0.76,
     rippleAmp: boss.state === 'lunge_dash' ? 2.6 : 2.1,
     collar: true,
     collarWake: wake,
-    collarHalfW: isSwimPair ? 96 : isSmug ? 96 : 68,
-    collarOffsetX: isSmug ? -6 : 0,
+    collarHalfW: poseCollarW,
+    collarOffsetX: isSmug ? -6 : isGrabPose ? 16 : 0,
     softEdge: isSmug,
     hitFlash: boss.hurtFlash > 0,
     hitFlashMode: 'rim',
@@ -5075,7 +5452,7 @@ function drawBoss() {
     ctx.restore();
   }
 
-  if (boss.state === 'stun') {
+  if (boss.state === 'stun' && key !== 'bossStun') {
     ctx.save();
     ctx.translate(boss.x, boss.y - 74);
     ctx.font = 'bold 20px sans-serif';
@@ -5200,6 +5577,7 @@ function drawTeaserBoss() {
 
   const isSwimPair = key === 'bossSwimA' || key === 'bossSwimB';
   const isSmug = key === 'bossSmug';
+  const isTailSlamPose = key === 'bossTailSlam';
   const isWindupOrStrike = t.phase === 'windup' || t.phase === 'strike';
   const undulAmp = isWindupOrStrike ? 11.5 : 8;
   const undulFreq = isWindupOrStrike ? 13.5 : 8;
@@ -5211,13 +5589,13 @@ function drawTeaserBoss() {
     alpha: 1,
     tilt: t.tilt,
     submerge: t.submerge,
-    refH: isSwimPair ? 92 : 165,
+    refH: isSwimPair ? 92 : isTailSlamPose ? 110 : 165,
     tintAlpha: 0.62,
     submergedAlpha: 0.76,
     rippleAmp: isWindupOrStrike ? 2.6 : 2.1,
     collar: true,
     collarWake: isWindupOrStrike ? 1.55 : 1.15,
-    collarHalfW: isSwimPair ? 96 : isSmug ? 96 : 70,
+    collarHalfW: isSwimPair || isSmug ? 96 : isTailSlamPose ? 92 : 70,
     collarOffsetX: isSmug ? -6 : 0,
     softEdge: isSmug,
     hitFlash: t.hurtFlash > 0,
@@ -5351,6 +5729,22 @@ function drawTailWaves() {
 
     const alpha = Math.min(1, tw.life / 0.35);
     ctx.globalAlpha = alpha;
+
+    if (isImgReady('fxTailWave')) {
+      const wDraw = tw.width * 1.18;
+      const hDraw = tw.height * 1.08 * (1 + Math.sin(state.time * 12) * 0.03);
+      ctx.drawImage(assets.fxTailWave, -wDraw / 2, -hDraw / 2, wDraw, hDraw);
+      // Light leading foam accent moving left
+      ctx.strokeStyle = 'rgba(240, 253, 255, 0.55)';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-halfW + 4, -halfH * 0.62);
+      ctx.quadraticCurveTo(-halfW - 10, 0, -halfW + 4, halfH * 0.62);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
 
     // Translucent cyan water body behind crest
     const bodyGrad = ctx.createLinearGradient(-halfW, 0, halfW + 18, 0);
@@ -5754,6 +6148,8 @@ function render() {
       y:
         boss.state === 'breach_jump'
           ? H + 200
+          : boss.state === 'boat_grab' && boss.grabSub === 'latch'
+          ? state.boat.y + 22
           : boss.state === 'dive_approach' && boss.diveSub === 'plunge'
           ? boss.diveSurfaceY + 12
           : boss.y + 10,
@@ -5989,6 +6385,7 @@ function stepSimulation(dt) {
   if (state.mode === 'title') {
     state.boat.x = BOAT_CFG.startX + Math.sin(state.time * 0.9) * 18;
     state.boat.y = BOAT_CFG.startY + Math.sin(state.time * 1.4) * 14;
+    state.boat.rowPhase = (state.boat.rowPhase + dt * 2.6) % 4;
     state.boss.animTime += dt;
     state.boss.x = BOSS_CFG.homeX + Math.sin(state.time * 1.0) * 32;
     state.boss.y = BOSS_CFG.homeY + Math.sin(state.time * 1.5) * 26;
@@ -6297,9 +6694,15 @@ window.addEventListener('keydown', (e) => {
   }
   keys[e.code] = true;
   if (!state.paused && isGameplayMode() && !isSimFrozen()) {
-    if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDash();
-    if (e.code === 'KeyR') startReload();
-    if (e.code === 'KeyE') activateSpecial();
+    if (isBoatGrabbed()) {
+      if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyF')) {
+        performOarBonk();
+      }
+    } else {
+      if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDash();
+      if (e.code === 'KeyR') startReload();
+      if (e.code === 'KeyE') activateSpecial();
+    }
   }
   if (e.code === 'KeyP' || e.code === 'Escape') {
     setPaused(!state.paused);
@@ -6488,6 +6891,10 @@ function buildTestSnapshot() {
       active: Boolean(state.boss.active),
       state: state.boss.state,
       diveSub: state.boss.diveSub,
+      grabSub: state.boss.grabSub || 'none',
+      grabTaps: state.boss.grabTaps || 0,
+      grabTapsNeeded: state.boss.grabTapsNeeded || 0,
+      grabTimer: Number((state.boss.grabTimer || 0).toFixed(3)),
       phase: state.boss.phase,
       hp: state.boss.hp,
       maxHp: state.boss.maxHp,

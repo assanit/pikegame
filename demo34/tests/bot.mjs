@@ -139,6 +139,17 @@ async function runBotMatch(page, { difficulty, skipToBoss, maxSimSec, seedNote }
 
         // Boss handling — strictly honest on "hard" (NO peeking at hidden dive_approach position)
         const boss = s.boss;
+        if (boss.active && boss.state === 'boat_grab' && boss.grabSub === 'latch') {
+          return {
+            moveX: 0,
+            moveY: 0,
+            fireTap: tick % 2 === 0,
+            fireHold: false,
+            specialTap: false,
+            dashTap: false,
+            reloadTap: false
+          };
+        }
         const canSeeBossDanger =
           boss.active &&
           (boss.isTeaser ||
