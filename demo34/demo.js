@@ -91,7 +91,7 @@ function isHardMode() {
   return state.difficulty === 'hard';
 }
 
-const BOAT_BASE_SPEED = 428; // +38% vs 310 px/s for responsive 16:9 dodging
+const BOAT_BASE_SPEED = 355; // Smooth water-glide top speed (midpoint between 310 and 428)
 
 const BOAT_CFG = {
   maxHp: 5,
@@ -103,9 +103,9 @@ const BOAT_CFG = {
   minX: 88,
   maxX: 525,
   speed: BOAT_BASE_SPEED,
-  accelLerp: 28,
-  decelLerp: 34,
-  reverseLerp: 42,
+  accelLerp: 11,
+  decelLerp: 10,
+  reverseLerp: 15,
   dragLerp: 13,
   dragVelScale: 11,
   hurtInvuln: 1.25,
@@ -838,9 +838,15 @@ const joystick = {
   active: false,
   moveX: 0,
   moveY: 0,
-  deadzone: 0.07,
-  fullRadius: 0.68,
-  curveExp: 0.75
+  smoothX: 0,
+  smoothY: 0,
+  smoothRate: 20,
+  deadzone: 0.10,
+  fullRadius: 0.92,
+  curveExp: 1.55,
+  anchorClientX: 0,
+  anchorClientY: 0,
+  maxR: 38
 };
 
 const flowStreaks = Array.from({ length: 30 }, (_, i) => {
@@ -1139,8 +1145,10 @@ function getEnemyMinY(x, type) {
   return baseTop;
 }
 
+const TOUCH_BOTTOM_CLEARANCE = Math.round(H * 0.035); // ~19 px at H=540 to keep fish/pickups above thumb rim
+
 function getEnemyMaxY(x) {
-  return getRiverBottomY(x) - 24;
+  return getRiverBottomY(x) - (24 + TOUCH_BOTTOM_CLEARANCE);
 }
 
 const isCoarsePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)').matches : false;
@@ -1195,22 +1203,32 @@ function resetJoystick(stopBoat = false) {
   joystick.active = false;
   joystick.moveX = 0;
   joystick.moveY = 0;
-  if (joystickBase) joystickBase.classList.remove('is-active');
+  joystick.anchorClientX = 0;
+  joystick.anchorClientY = 0;
+  if (joystickBase) {
+    joystickBase.classList.remove('is-active');
+    joystickBase.style.left = '';
+    joystickBase.style.top = '';
+    joystickBase.style.bottom = '';
+  }
   if (joystickStick) joystickStick.style.transform = 'translate3d(0px, 0px, 0)';
-  if (
-    stopBoat &&
-    state.boat &&
-    !keys['ArrowLeft'] &&
-    !keys['ArrowRight'] &&
-    !keys['ArrowUp'] &&
-    !keys['ArrowDown'] &&
-    !keys['KeyA'] &&
-    !keys['KeyD'] &&
-    !keys['KeyW'] &&
-    !keys['KeyS']
-  ) {
-    state.boat.vx = 0;
-    state.boat.vy = 0;
+  if (stopBoat) {
+    joystick.smoothX = 0;
+    joystick.smoothY = 0;
+    if (
+      state.boat &&
+      !keys['ArrowLeft'] &&
+      !keys['ArrowRight'] &&
+      !keys['ArrowUp'] &&
+      !keys['ArrowDown'] &&
+      !keys['KeyA'] &&
+      !keys['KeyD'] &&
+      !keys['KeyW'] &&
+      !keys['KeyS']
+    ) {
+      state.boat.vx = 0;
+      state.boat.vy = 0;
+    }
   }
 }
 
@@ -2251,7 +2269,7 @@ function spawnObstacle(requireSafeCorridor = false) {
 
 function findSafePickupSpawnPos(force = false) {
   const topY = getRiverTopY(W - 40) + 38;
-  const botY = getRiverBottomY(W - 40) - 34;
+  const botY = getRiverBottomY(W - 40) - (34 + TOUCH_BOTTOM_CLEARANCE);
   const minPickupDist = 86;
 
   const isClear = (px, py) => {
@@ -2909,12 +2927,18 @@ function updateBoat(dt) {
   if (b.dashTimer > 0) b.dashTimer = Math.max(0, b.dashTimer - dt);
   const speedMult = isDashing ? DASH.speedMult : 1;
 
+  const targetJoyX = joystick.active ? joystick.moveX : 0;
+  const targetJoyY = joystick.active ? joystick.moveY : 0;
+  const joyAlpha = 1 - Math.exp(-joystick.smoothRate * dt);
+  joystick.smoothX += (targetJoyX - joystick.smoothX) * joyAlpha;
+  joystick.smoothY += (targetJoyY - joystick.smoothY) * joyAlpha;
+  if (targetJoyX === 0 && Math.abs(joystick.smoothX) < 0.004) joystick.smoothX = 0;
+  if (targetJoyY === 0 && Math.abs(joystick.smoothY) < 0.004) joystick.smoothY = 0;
+
   let mx = (keys['ArrowRight'] || keys['KeyD'] ? 1 : 0) - (keys['ArrowLeft'] || keys['KeyA'] ? 1 : 0);
   let my = (keys['ArrowDown'] || keys['KeyS'] ? 1 : 0) - (keys['ArrowUp'] || keys['KeyW'] ? 1 : 0);
-  if (joystick.active) {
-    mx += joystick.moveX;
-    my += joystick.moveY;
-  }
+  mx += joystick.smoothX;
+  my += joystick.smoothY;
   const mLen = Math.hypot(mx, my);
   if (mLen > 1) {
     mx /= mLen;
@@ -2923,22 +2947,24 @@ function updateBoat(dt) {
   const moveSpd = BOAT_CFG.speed * speedMult;
   const targetVx = mx * moveSpd;
   const targetVy = my * moveSpd;
+  const isDecelX = Math.abs(mx) < 0.001 || (targetVx * b.vx >= 0 && Math.abs(targetVx) < Math.abs(b.vx) - 1);
+  const isDecelY = Math.abs(my) < 0.001 || (targetVy * b.vy >= 0 && Math.abs(targetVy) < Math.abs(b.vy) - 1);
   const rateX =
-    (mx === 0
+    (isDecelX
       ? BOAT_CFG.decelLerp
       : targetVx * b.vx < -1
       ? BOAT_CFG.reverseLerp
       : BOAT_CFG.accelLerp) * (isDashing ? DASH.speedMult : 1);
   const rateY =
-    (my === 0
+    (isDecelY
       ? BOAT_CFG.decelLerp
       : targetVy * b.vy < -1
       ? BOAT_CFG.reverseLerp
       : BOAT_CFG.accelLerp) * (isDashing ? DASH.speedMult : 1);
   b.vx += (targetVx - b.vx) * (1 - Math.exp(-rateX * dt));
   b.vy += (targetVy - b.vy) * (1 - Math.exp(-rateY * dt));
-  if (mx === 0 && Math.abs(b.vx) < 4) b.vx = 0;
-  if (my === 0 && Math.abs(b.vy) < 4) b.vy = 0;
+  if (mx === 0 && Math.abs(b.vx) < 1.5) b.vx = 0;
+  if (my === 0 && Math.abs(b.vy) < 1.5) b.vy = 0;
   b.x += b.vx * dt;
   b.y += b.vy * dt;
 
@@ -2949,8 +2975,8 @@ function updateBoat(dt) {
   b.y = Math.max(minY, Math.min(maxY, b.y));
 
   // Tilt smoothly with vertical motion
-  const targetTilt = Math.max(-0.14, Math.min(0.14, b.vy * 0.00034));
-  b.tilt += (targetTilt - b.tilt) * Math.min(1, dt * 12);
+  const targetTilt = Math.max(-0.13, Math.min(0.13, b.vy * 0.00032));
+  b.tilt += (targetTilt - b.tilt) * (1 - Math.exp(-8 * dt));
 
   // Stern foam wake puffs & ripples (stronger during shield-wave boost)
   const wakeEmitRate = isBoosted ? 26 : 12;
@@ -3754,7 +3780,7 @@ function updatePickups(dt) {
     const p = state.pickups[i];
     p.x -= PICKUP_CFG.speed * dt;
     p.bob += dt * 4.4;
-    p.y = Math.max(getRiverTopY(p.x) + 22, Math.min(getRiverBottomY(p.x) - 24, p.y));
+    p.y = Math.max(getRiverTopY(p.x) + 22, Math.min(getRiverBottomY(p.x) - (24 + TOUCH_BOTTOM_CLEARANCE), p.y));
 
     if (Math.hypot(p.x - b.x, p.y - b.y) < p.r + BOAT_CFG.pickupRadius) {
       if (p.type === 'heal') {
@@ -5238,7 +5264,9 @@ function drawDebugOverlay() {
   const diveStr = state.boss.state === 'dive_approach' ? ` dive:${state.boss.diveRemainingSec.toFixed(2)}s` : '';
   const targetStr = ` target:(${Math.round(state.boss.warnX)},${Math.round(state.boss.warnY)})`;
   const boatSpd = Math.round(Math.hypot(state.boat.vx, state.boat.vy));
-  const joyStr = ` | spd:${boatSpd}/${BOAT_BASE_SPEED} joy:(${joystick.moveX.toFixed(2)},${joystick.moveY.toFixed(2)})`;
+  const dbgJoyX = Math.abs(joystick.smoothX) < 0.005 ? 0 : joystick.smoothX;
+  const dbgJoyY = Math.abs(joystick.smoothY) < 0.005 ? 0 : joystick.smoothY;
+  const joyStr = ` | spd:${boatSpd}/${BOAT_BASE_SPEED} joy:(${dbgJoyX.toFixed(2)},${dbgJoyY.toFixed(2)})`;
   const diag = `DIFF:${state.difficulty} | MODE:${state.mode} ${pct}% | ${bossStateStr} | HP:${Math.round(state.boss.hp)}/${state.boss.maxHp}${diveStr}${targetStr}${joyStr}`;
 
   ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -5791,11 +5819,38 @@ function isSimFrozen() {
   return dev.enabled && dev.frozen;
 }
 
+function setJoystickFloatingAnchor(clientX, clientY) {
+  const zoneRect = joystickZone.getBoundingClientRect();
+  if (!zoneRect.width || !zoneRect.height) return;
+  const baseW = joystickBase.offsetWidth || 84;
+  const half = baseW * 0.5;
+  const pad = 4;
+  const minLx = half + pad;
+  const maxLx = Math.max(minLx, zoneRect.width - half - pad);
+  const minLy = half + pad;
+  const maxLy = Math.max(minLy, zoneRect.height - half - pad);
+  const lx = Math.max(minLx, Math.min(maxLx, clientX - zoneRect.left));
+  const ly = Math.max(minLy, Math.min(maxLy, clientY - zoneRect.top));
+
+  joystickBase.style.left = `${(lx - half).toFixed(1)}px`;
+  joystickBase.style.top = `${(ly - half).toFixed(1)}px`;
+  joystickBase.style.bottom = 'auto';
+
+  joystick.anchorClientX = zoneRect.left + lx;
+  joystick.anchorClientY = zoneRect.top + ly;
+  joystick.maxR = Math.max(20, baseW * 0.42);
+}
+
 function updateJoystickFromClient(clientX, clientY) {
-  const rect = joystickBase.getBoundingClientRect();
-  const cx = rect.left + rect.width * 0.5;
-  const cy = rect.top + rect.height * 0.5;
-  const maxR = Math.max(24, rect.width * 0.42);
+  let cx = joystick.anchorClientX;
+  let cy = joystick.anchorClientY;
+  let maxR = joystick.maxR;
+  if (cx === 0 && cy === 0) {
+    const rect = joystickBase.getBoundingClientRect();
+    cx = rect.left + rect.width * 0.5;
+    cy = rect.top + rect.height * 0.5;
+    maxR = Math.max(20, rect.width * 0.42);
+  }
   const dx = clientX - cx;
   const dy = clientY - cy;
   const dist = Math.hypot(dx, dy);
@@ -5834,6 +5889,7 @@ joystickZone.addEventListener('pointerdown', (e) => {
   pointer.boatPointerId = e.pointerId;
   joystick.active = true;
   joystickBase.classList.add('is-active');
+  setJoystickFloatingAnchor(e.clientX, e.clientY);
   updateJoystickFromClient(e.clientX, e.clientY);
 });
 
@@ -5898,7 +5954,7 @@ window.addEventListener('pointermove', (e) => {
 
 function releasePointer(e) {
   if (e.pointerId === pointer.boatPointerId) {
-    resetJoystick(true);
+    resetJoystick(false);
   }
   if (releaseFirePointer(e.pointerId)) {
     btnFire.classList.remove('is-pressed');

@@ -429,29 +429,29 @@ canvas {
 .joystick-base {
   pointer-events: none;
   position: absolute;
-  left: max(18px, calc(var(--safe-left) + 14px));
-  bottom: max(16px, calc(var(--safe-bottom) + 12px));
-  width: 112px;
-  height: 112px;
+  left: calc(var(--safe-left) + 8px);
+  bottom: calc(var(--safe-bottom) + 6px);
+  width: 94px;
+  height: 94px;
   border-radius: 9999px;
-  opacity: 0.3;
-  background: radial-gradient(circle, rgba(2, 18, 28, 0.42) 0%, rgba(14, 116, 144, 0.24) 100%);
-  border: 2px solid rgba(186, 230, 253, 0.72);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(2, 12, 20, 0.45);
-  transition: opacity 110ms ease, box-shadow 110ms ease, border-color 110ms ease;
+  opacity: 0.15;
+  background: rgba(0, 0, 0, 0.08);
+  border: 1.5px solid rgba(255, 255, 255, 0.42);
+  box-shadow: none;
+  transition: opacity 110ms ease, border-color 110ms ease;
 }
 
 .joystick-base.is-active {
-  opacity: 0.52;
-  border-color: rgba(165, 243, 252, 0.95);
-  box-shadow: 0 0 18px rgba(34, 211, 238, 0.42), inset 0 0 16px rgba(34, 211, 238, 0.28);
+  opacity: 0.34;
+  border-color: rgba(255, 255, 255, 0.68);
+  box-shadow: none;
 }
 
 .joystick-ring-ticks {
   position: absolute;
-  inset: 14px;
+  inset: 12px;
   border-radius: 9999px;
-  border: 1px dashed rgba(186, 230, 253, 0.4);
+  border: 1px dashed rgba(255, 255, 255, 0.18);
   pointer-events: none;
 }
 
@@ -459,14 +459,14 @@ canvas {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 48px;
-  height: 48px;
-  margin-left: -24px;
-  margin-top: -24px;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 35% 32%, #e0f7ff 0%, #38bdf8 52%, #0284c7 100%);
-  border: 2px solid rgba(255, 255, 255, 0.88);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  background: rgba(255, 255, 255, 0.45);
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  box-shadow: none;
   will-change: transform;
   transition: transform 105ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
@@ -1371,17 +1371,21 @@ canvas {
   }
 
   .joystick-base {
-    width: 98px;
-    height: 98px;
-    left: max(12px, calc(var(--safe-left) + 10px));
-    bottom: max(12px, calc(var(--safe-bottom) + 10px));
+    width: 84px;
+    height: 84px;
+    left: calc(var(--safe-left) + 8px);
+    bottom: calc(var(--safe-bottom) + 6px);
+  }
+
+  .joystick-ring-ticks {
+    inset: 10px;
   }
 
   .joystick-stick {
-    width: 42px;
-    height: 42px;
-    margin-left: -21px;
-    margin-top: -21px;
+    width: 30px;
+    height: 30px;
+    margin-left: -15px;
+    margin-top: -15px;
   }
 
   .start-card {
@@ -1419,14 +1423,20 @@ canvas {
 
 @media (max-width: 560px), (max-height: 340px) {
   .joystick-base {
-    width: 86px;
-    height: 86px;
+    width: 76px;
+    height: 76px;
+    left: calc(var(--safe-left) + 8px);
+    bottom: calc(var(--safe-bottom) + 6px);
+  }
+
+  .joystick-ring-ticks {
+    inset: 9px;
   }
 
   .joystick-stick {
-    width: 38px;
-    height: 38px;
-    margin-left: -19px;
-    margin-top: -19px;
+    width: 28px;
+    height: 28px;
+    margin-left: -14px;
+    margin-top: -14px;
   }
 }
