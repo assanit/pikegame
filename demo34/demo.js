@@ -223,7 +223,8 @@ const BOAT_GRAB_CFG = {
   bonkDmgToBoss: 24,
   bonkSpecialCharge: 22,
   bonkStunDur: 1.15,
-  failDamage: 1
+  failDamage: 1,
+  grabExitDashGuard: 0.25
 };
 
 const LEVEL1_PACE = {
@@ -1008,7 +1009,9 @@ const testStats = {
   lastDamageLabel: null,
   lastDamageSource: null,
   deathCause: null,
-  maxTeaserAppearDamage: 0
+  maxTeaserAppearDamage: 0,
+  grabSuccess: 0,
+  grabFail: 0
 };
 
 function resetTestStats() {
@@ -1022,6 +1025,8 @@ function resetTestStats() {
   testStats.lastDamageSource = null;
   testStats.deathCause = null;
   testStats.maxTeaserAppearDamage = 0;
+  testStats.grabSuccess = 0;
+  testStats.grabFail = 0;
 }
 
 function classifyDamageSource(label) {
@@ -1134,7 +1139,8 @@ function createBoat() {
     shieldInvulnTimer: 0,
     rowPhase: 0,
     shootAnimTimer: 0,
-    oarBonkTimer: 0
+    oarBonkTimer: 0,
+    grabExitGuardTimer: 0
   };
 }
 
@@ -1173,6 +1179,8 @@ function createBoss() {
     grabTaps: 0,
     grabTapsNeeded: BOAT_GRAB_CFG.tapsNeeded.normal,
     grabCd: 3.5,
+    grabSuccess: 0,
+    grabFail: 0,
     stunDurOverride: 0,
     tailSlamTimer: 0,
     _divePopupCd: 0,
@@ -1225,8 +1233,8 @@ function buildBossCircles(cx, cy, scale, tilt, spriteKey, isDeepDive, isStun) {
   } else if (spriteKey === 'bossTailSlam') {
     local = [
       { part: 'head', lx: -74, ly: 24, r: 35 },
-      { part: 'torso', lx: 3, ly: 4, r: 42 },
-      { part: 'tail', lx: 76, ly: -33, r: 34 }
+      { part: 'torso', lx: 5, ly: 2, r: 44 },
+      { part: 'tail', lx: 80, ly: -60, r: 44 }
     ];
   } else if (spriteKey === 'bossGrabA') {
     local = [
@@ -1331,6 +1339,39 @@ function pickFgKind() {
   return 'fgCattails';
 }
 
+// Keep small surface lily pads separated (~140 px) so pairs never cluster together
+function placeAmbientLily(item, pool, minX, maxX) {
+  const minDist = 140;
+  const waterSpan = H - 14 - RIVER_SCROLL_SHORE_Y;
+  let bestX = minX + Math.random() * (maxX - minX);
+  let bestLane = 0.12 + Math.random() * 0.76;
+  let bestMinD = -1;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const candX = minX + Math.random() * (maxX - minX);
+    const candLane = 0.12 + Math.random() * 0.76;
+    const candY = RIVER_SCROLL_SHORE_Y + waterSpan * candLane;
+    let nearest = Infinity;
+    for (const other of pool) {
+      if (other === item || other.type !== 'envLilypadSmall') continue;
+      const oy = RIVER_SCROLL_SHORE_Y + waterSpan * other.laneT;
+      const d = Math.hypot(candX - other.x, candY - oy);
+      if (d < nearest) nearest = d;
+    }
+    if (nearest >= minDist) {
+      bestX = candX;
+      bestLane = candLane;
+      break;
+    }
+    if (nearest > bestMinD) {
+      bestMinD = nearest;
+      bestX = candX;
+      bestLane = candLane;
+    }
+  }
+  item.x = bestX;
+  item.laneT = bestLane;
+}
+
 // Fixed pool of ambient water objects (no per-frame allocation): muted algae under combat layers, rare small lilies on the surface
 function createAmbientPool() {
   const pool = [];
@@ -1347,16 +1388,18 @@ function createAmbientPool() {
     });
   }
   for (let i = 0; i < 3; i++) {
-    pool.push({
+    const lily = {
       type: 'envLilypadSmall',
-      x: Math.random() * (W + 400),
-      laneT: 0.12 + Math.random() * 0.76,
+      x: 0,
+      laneT: 0.5,
       scale: 0.55 + Math.random() * 0.3,
       speed: 28 + Math.random() * 16,
       phase: Math.random() * Math.PI * 2,
       alpha: 0.9,
       flip: Math.random() < 0.5
-    });
+    };
+    placeAmbientLily(lily, pool, 60 + i * 380, 380 + i * 380);
+    pool.push(lily);
   }
   return pool;
 }
@@ -2295,10 +2338,15 @@ function performOarBonk() {
     boss.grabSub = 'none';
     boss.grabTimer = 0;
     boss.grabCd = BOAT_GRAB_CFG.cooldown;
+    boss.grabSuccess += 1;
+    if (dev.enabled) testStats.grabSuccess += 1;
+    b.grabExitGuardTimer = BOAT_GRAB_CFG.grabExitDashGuard;
+    b.fireCd = Math.max(b.fireCd, 0.16);
     b.fireBufferTimer = 0;
     b.fireBufferAngle = null;
     pointer.fireBtnDown = false;
     pointer.down = false;
+    btnFire.classList.remove('is-pressed');
 
     if (applyBossBonkDamage(BOAT_GRAB_CFG.bonkDmgToBoss, boss.x - 40, boss.y)) {
       return true;
@@ -2363,7 +2411,7 @@ function releaseFirePointer(pointerId) {
 }
 
 function triggerDash() {
-  if (isBoatGrabbed()) return false;
+  if (isBoatGrabbed() || state.boat.grabExitGuardTimer > 0) return false;
   const b = state.boat;
   if (b.dashCd > 0 || b.dashTimer > 0) return false;
   b.dashTimer = DASH.boostDur;
@@ -3271,8 +3319,12 @@ function updateWaterFlow(dt) {
     for (const a of river.ambient) {
       a.x -= a.speed * mult * dt;
       if (a.x < -170) {
-        a.x = W + 120 + Math.random() * 260;
-        a.laneT = 0.1 + Math.random() * 0.8;
+        if (a.type === 'envLilypadSmall') {
+          placeAmbientLily(a, river.ambient, W + 120, W + 420);
+        } else {
+          a.x = W + 120 + Math.random() * 260;
+          a.laneT = 0.1 + Math.random() * 0.8;
+        }
         a.flip = Math.random() < 0.5;
       }
     }
@@ -3330,6 +3382,7 @@ function updateBoat(dt) {
   if (b.muzzleTimer > 0) b.muzzleTimer = Math.max(0, b.muzzleTimer - dt);
   if (b.shootAnimTimer > 0) b.shootAnimTimer = Math.max(0, b.shootAnimTimer - dt);
   if (b.oarBonkTimer > 0) b.oarBonkTimer = Math.max(0, b.oarBonkTimer - dt);
+  if (b.grabExitGuardTimer > 0) b.grabExitGuardTimer = Math.max(0, b.grabExitGuardTimer - dt);
   if (b.dashCd > 0) b.dashCd = Math.max(0, b.dashCd - dt);
 
   const grabbed = isBoatGrabbed();
@@ -3748,10 +3801,16 @@ function updateBoss(dt) {
       if (boss.grabTimer <= 0) {
         boss.grabSub = 'none';
         boss.grabTimer = 0;
+        boss.grabFail += 1;
+        if (dev.enabled) testStats.grabFail += 1;
         b.oarBonkTimer = 0;
+        b.grabExitGuardTimer = BOAT_GRAB_CFG.grabExitDashGuard;
+        b.fireCd = Math.max(b.fireCd, 0.16);
         b.fireBufferTimer = 0;
         b.fireBufferAngle = null;
         pointer.fireBtnDown = false;
+        pointer.down = false;
+        btnFire.classList.remove('is-pressed');
         damageBoat(BOAT_GRAB_CFG.failDamage, 'ЗАХВАТ ЩУКИ!');
         if (isGameplayMode()) {
           boss.x = Math.min(BOSS_CFG.maxX, Math.max(boss.x + 70, b.x + 195));
@@ -5617,28 +5676,28 @@ function drawWhirlpools() {
     const isTelegraph = !wp.active && wp.age < wp.telegraphDur;
     const activeAge = Math.max(0, wp.age - wp.telegraphDur);
     const fadeOut = activeAge > wp.activeDur ? Math.max(0, 1 - (activeAge - wp.activeDur) / wp.fadeDur) : 1;
-    const fadeIn = Math.min(1, wp.age / 0.22);
-    const alpha = fadeIn * fadeOut * (isTelegraph ? 0.62 : 0.94);
-    if (alpha <= 0.02) continue;
+    const fadeIn = Math.min(1, 0.65 + (wp.age / 0.14) * 0.35);
+    const baseAlpha = fadeIn * fadeOut * (isTelegraph ? 0.66 : 0.94);
+    if (baseAlpha <= 0.02) continue;
 
     ctx.save();
     ctx.translate(wp.x, wp.y);
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = baseAlpha;
 
     // 3/4 elliptical outer basin gradient
     const ry = wp.ry;
     const rx = wp.rx;
     ctx.save();
     ctx.scale(rx / ry, 1);
-    const grad = ctx.createRadialGradient(0, 0, wp.eyeRy * 0.4, 0, 0, ry);
+    const grad = ctx.createRadialGradient(0, 0, wp.eyeRy * 0.35, 0, 0, ry);
     if (isTelegraph) {
-      grad.addColorStop(0, 'rgba(8, 47, 73, 0.35)');
-      grad.addColorStop(0.6, 'rgba(34, 211, 238, 0.2)');
+      grad.addColorStop(0, 'rgba(2, 24, 38, 0.52)');
+      grad.addColorStop(0.55, 'rgba(14, 116, 144, 0.24)');
       grad.addColorStop(1, 'rgba(34, 211, 238, 0)');
     } else {
-      grad.addColorStop(0, 'rgba(2, 18, 28, 0.92)');
-      grad.addColorStop(0.28, 'rgba(6, 78, 95, 0.72)');
-      grad.addColorStop(0.7, 'rgba(56, 189, 248, 0.26)');
+      grad.addColorStop(0, 'rgba(2, 14, 24, 0.95)');
+      grad.addColorStop(0.28, 'rgba(6, 78, 95, 0.78)');
+      grad.addColorStop(0.7, 'rgba(56, 189, 248, 0.28)');
       grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
     }
     ctx.fillStyle = grad;
@@ -5646,18 +5705,24 @@ function drawWhirlpools() {
     ctx.arc(0, 0, ry, 0, Math.PI * 2);
     ctx.fill();
 
-    // Painted spiral sprite drawn in the same (rx/ry-squashed) frame -> 3/4 ellipse; slower spin in telegraph
+    // Dark vortex core beneath the painted spiral for depth
+    ctx.fillStyle = isTelegraph ? 'rgba(2, 18, 30, 0.45)' : 'rgba(2, 12, 20, 0.94)';
+    ctx.beginPath();
+    ctx.arc(0, 0, wp.eyeRy * (isTelegraph ? 0.78 : 1.15), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Painted spiral sprite in both telegraph and active (no double alpha attenuation)
     const spiralReady = isImgReady('fxWhirlpoolSpiral');
     if (spiralReady) {
-      const d = ry * 2.08;
+      const d = ry * (isTelegraph ? 2.12 : 2.16);
       ctx.save();
-      ctx.globalAlpha = alpha * (isTelegraph ? 0.72 : 0.92);
+      ctx.globalAlpha = baseAlpha;
       ctx.rotate(wp.rot);
       ctx.drawImage(assets.fxWhirlpoolSpiral, -d / 2, -d / 2, d, d);
       ctx.restore();
     }
 
-    // Rotating spiral turquoise-white foam arms (pure Canvas 2D, no scratch canvas allocation)
+    // Procedural foam arms strictly as fallback if sprite is not loaded
     const armCount = spiralReady ? 0 : isTelegraph ? 3 : 4;
     ctx.lineCap = 'round';
     for (let arm = 0; arm < armCount; arm++) {
@@ -5678,21 +5743,21 @@ function drawWhirlpools() {
       ctx.stroke();
     }
 
-    // Dark center "eye" (damage core only when active)
+    // Dark center "eye" accent when active; light outer dashed rim during telegraph
     if (!isTelegraph) {
-      ctx.fillStyle = 'rgba(2, 12, 20, 0.94)';
+      ctx.fillStyle = 'rgba(2, 10, 18, 0.78)';
       ctx.beginPath();
-      ctx.arc(0, 0, wp.eyeRy, 0, Math.PI * 2);
+      ctx.arc(0, 0, wp.eyeRy * 0.86, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(224, 247, 255, 0.55)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.48)';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     } else {
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.48)';
       ctx.setLineDash([6, 6]);
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, ry * 0.92, 0, Math.PI * 2);
+      ctx.arc(0, 0, ry * 0.93, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -5711,18 +5776,45 @@ function drawTailWaves() {
     ctx.save();
     ctx.translate(tw.x, tw.y);
 
+    const waveReady = isImgReady('fxTailWave');
+    const drawWaveCrests = (waveAlpha, bobAmp, freq) => {
+      const img = assets.fxTailWave;
+      const natAspect = img.naturalWidth / img.naturalHeight;
+      const crestCount = tw.height <= 105 ? 2 : 3;
+      const crestH = Math.max(58, (tw.height * 1.06) / (crestCount * 0.68 + 0.32));
+      const crestW = crestH * natAspect;
+      const spanY = Math.max(0, tw.height - crestH * 0.86);
+      ctx.save();
+      ctx.globalAlpha = waveAlpha;
+      for (let i = 0; i < crestCount; i++) {
+        const f = crestCount === 1 ? 0.5 : i / (crestCount - 1);
+        const cy = -spanY * 0.5 + spanY * f + Math.sin(state.time * freq + i * 2.1) * bobAmp;
+        const staggerX = -Math.sin(f * Math.PI) * 10;
+        const pulseScale = 1 + Math.sin(state.time * 10 + i * 1.7) * 0.025;
+        const dw = crestW * pulseScale;
+        const dh = crestH * pulseScale;
+        // Align foamy leading face with left collision edge (-halfW)
+        const drawX = -halfW - 6 + staggerX;
+        ctx.drawImage(img, drawX, cy - dh * 0.5, dw, dh);
+      }
+      ctx.restore();
+    };
+
     if (isTelegraph) {
-      const pulse = 0.45 + Math.sin(state.time * 28) * 0.25;
+      const pulse = 0.55 + Math.sin(state.time * 24) * 0.15;
       ctx.globalAlpha = pulse;
-      ctx.fillStyle = 'rgba(125, 211, 252, 0.28)';
-      ctx.strokeStyle = 'rgba(224, 247, 255, 0.85)';
-      ctx.lineWidth = 2.5;
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.16)';
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.72)';
+      ctx.lineWidth = 2.2;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
       ctx.roundRect(-halfW * 0.7, -halfH, tw.width * 0.7, tw.height, 14);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
+      if (waveReady) {
+        drawWaveCrests(0.63 + Math.sin(state.time * 18) * 0.05, 1.4, 7);
+      }
       ctx.restore();
       continue;
     }
@@ -5730,12 +5822,11 @@ function drawTailWaves() {
     const alpha = Math.min(1, tw.life / 0.35);
     ctx.globalAlpha = alpha;
 
-    if (isImgReady('fxTailWave')) {
-      const wDraw = tw.width * 1.18;
-      const hDraw = tw.height * 1.08 * (1 + Math.sin(state.time * 12) * 0.03);
-      ctx.drawImage(assets.fxTailWave, -wDraw / 2, -hDraw / 2, wDraw, hDraw);
+    if (waveReady) {
+      drawWaveCrests(alpha * 0.93, 2.4, 12);
       // Light leading foam accent moving left
-      ctx.strokeStyle = 'rgba(240, 253, 255, 0.55)';
+      ctx.globalAlpha = alpha * 0.48;
+      ctx.strokeStyle = 'rgba(240, 253, 255, 0.85)';
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -6698,7 +6789,7 @@ window.addEventListener('keydown', (e) => {
       if (!e.repeat && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyF')) {
         performOarBonk();
       }
-    } else {
+    } else if (!e.repeat) {
       if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDash();
       if (e.code === 'KeyR') startReload();
       if (e.code === 'KeyE') activateSpecial();
@@ -6878,6 +6969,8 @@ function buildTestSnapshot() {
       y: t.y,
       isDeepDive: t.phase === 'dive',
       shadowVisible: false,
+      grabSuccess: 0,
+      grabFail: 0,
       hitCircles: tInfo.circles.map((c) => ({ part: c.part, x: c.x, y: c.y, r: c.r }))
     };
   } else {
@@ -6895,6 +6988,8 @@ function buildTestSnapshot() {
       grabTaps: state.boss.grabTaps || 0,
       grabTapsNeeded: state.boss.grabTapsNeeded || 0,
       grabTimer: Number((state.boss.grabTimer || 0).toFixed(3)),
+      grabSuccess: state.boss.grabSuccess || 0,
+      grabFail: state.boss.grabFail || 0,
       phase: state.boss.phase,
       hp: state.boss.hp,
       maxHp: state.boss.maxHp,

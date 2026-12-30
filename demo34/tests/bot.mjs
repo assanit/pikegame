@@ -257,7 +257,7 @@ async function runBotMatch(page, { difficulty, skipToBoss, maxSimSec, seedNote }
         durationSec: Number(s.time.toFixed(2)),
         finalHp: s.boat.hp,
         finalArmor: s.boat.armor,
-        bossHpLeft: s.boss.hp,
+        bossHpLeft: Math.round((s.boss.hp || 0) * 10) / 10,
         bossMaxHp,
         score: s.score,
         approachPct: s.approachPct,
@@ -266,6 +266,8 @@ async function runBotMatch(page, { difficulty, skipToBoss, maxSimSec, seedNote }
         deathCause: outcome === 'lose' ? s.stats.deathCause || 'unknown' : null,
         dashCount: s.stats.dashCount,
         specialCount: s.stats.specialCount,
+        grabSuccess: s.boss.grabSuccess || s.stats.grabSuccess || 0,
+        grabFail: s.boss.grabFail || s.stats.grabFail || 0,
         damageTaken: s.stats.damageTaken,
         nanError,
         capError

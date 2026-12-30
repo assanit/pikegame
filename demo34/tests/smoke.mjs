@@ -343,6 +343,18 @@ async function run() {
       );
       await saveShot(page, '04-teaser2-55pct-960x540.png');
 
+      // Advance ~0.97s past strike onset so whirlpools (0.8s) and tailWave #1 (0.55s) are both active
+      await page.evaluate(() => {
+        let s = window.__PIKE_TEST__.getState();
+        for (let i = 0; i < 29; i++) {
+          if (!s.boss.isTeaser) break;
+          window.__PIKE_TEST__.setBotInput({ moveX: 0, moveY: 0, fireTap: false });
+          s = window.__PIKE_TEST__.step(2);
+        }
+        window.__PIKE_TEST__.renderNow();
+      });
+      await saveShot(page, '04b-teaser2-active-960x540.png');
+
       const t2 = await page.evaluate(() => {
         let maxAppearDmg = 0;
         let maxTotalDmg = 0;
