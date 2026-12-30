@@ -363,14 +363,14 @@ const SPITTER_MOUTH_NORM = { x: 0.1, y: 0.616 };
 
 // Dynamic river scroll geometry (in 960x540 canvas space)
 const RIVER_SCROLL_SHORE_Y = 184;
-const BANK_DRAW_H = 214;
+const BANK_DRAW_H = 228;
 const BANK_TILE_W = 960;
-const WATER_TOP_Y = 182;
+const WATER_TOP_Y = 172;
 const WATER_DRAW_H = H - WATER_TOP_Y;
 const WATER_TILE_W = 960;
 const WATER_SCROLL_BASE = 148;
 const BANK_PARALLAX = 0.35;
-const COVE_SEAM_W = 88;
+const COVE_SEAM_W = 112;
 
 const assets = {};
 const silhouetteCache = {};
@@ -408,9 +408,13 @@ function makeFeatheredBankCanvas(img) {
   const g = c.getContext('2d');
   g.drawImage(img, 0, 0);
   g.globalCompositeOperation = 'destination-in';
-  const grad = g.createLinearGradient(0, c.height * 0.84, 0, c.height);
-  grad.addColorStop(0, 'rgba(0,0,0,1)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  // Bottom ~25% (~57 px in 960x540 space) S-curve fade dissolves bank reflection into scrolling water
+  const grad = g.createLinearGradient(0, c.height * 0.75, 0, c.height);
+  grad.addColorStop(0.0, 'rgba(0,0,0,1)');
+  grad.addColorStop(0.28, 'rgba(0,0,0,0.88)');
+  grad.addColorStop(0.58, 'rgba(0,0,0,0.42)');
+  grad.addColorStop(0.84, 'rgba(0,0,0,0.10)');
+  grad.addColorStop(1.0, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = 'source-over';
@@ -419,18 +423,52 @@ function makeFeatheredBankCanvas(img) {
 
 function makeFeatheredCoveEdgeCanvas(img) {
   const edgeW = Math.max(8, Math.round(img.naturalWidth * (COVE_SEAM_W / W)));
+  const natH = img.naturalHeight;
   const c = document.createElement('canvas');
   c.width = edgeW;
-  c.height = img.naturalHeight;
+  c.height = natH;
   const g = c.getContext('2d');
-  g.drawImage(img, 0, 0, edgeW, img.naturalHeight, 0, 0, edgeW, img.naturalHeight);
-  g.globalCompositeOperation = 'destination-in';
-  const grad = g.createLinearGradient(0, 0, edgeW, 0);
-  grad.addColorStop(0, 'rgba(0,0,0,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,1)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, edgeW, c.height);
-  g.globalCompositeOperation = 'source-over';
+  g.drawImage(img, 0, 0, edgeW, natH, 0, 0, edgeW, natH);
+
+  // Row-aware seam: tight non-ghosting cut on upper trees/bank, wide cosine fade on water
+  const bankFadeW = Math.max(8, Math.round(edgeW * 0.14));
+  const waterFadeW = edgeW;
+  const imgData = g.getImageData(0, 0, edgeW, natH);
+  const data = imgData.data;
+  const liftSpan = bankFadeW * 2.6;
+
+  for (let y = 0; y < natH; y++) {
+    const yn = y / natH;
+    let fadeW;
+    if (yn <= 0.42) {
+      fadeW = bankFadeW;
+    } else if (yn < 0.56) {
+      const t = (yn - 0.42) / 0.14;
+      const s = t * t * (3 - 2 * t);
+      fadeW = bankFadeW + (waterFadeW - bankFadeW) * s;
+    } else {
+      fadeW = waterFadeW;
+    }
+    const doBankLift = yn < 0.46;
+    const vertLiftFactor = doBankLift ? 1 - Math.max(0, (yn - 0.36) / 0.1) : 0;
+    const rowOff = y * edgeW * 4;
+
+    for (let x = 0; x < edgeW; x++) {
+      const idx = rowOff + x * 4;
+      if (doBankLift && x < liftSpan) {
+        const lift = (1 - x / liftSpan) * 0.16 * vertLiftFactor;
+        const mult = 1 + lift;
+        data[idx] = Math.min(255, Math.round(data[idx] * mult));
+        data[idx + 1] = Math.min(255, Math.round(data[idx + 1] * mult));
+        data[idx + 2] = Math.min(255, Math.round(data[idx + 2] * mult));
+      }
+      if (x < fadeW) {
+        const a = 0.5 - 0.5 * Math.cos(Math.PI * ((x + 0.5) / fadeW));
+        data[idx + 3] = Math.round(data[idx + 3] * a);
+      }
+    }
+  }
+  g.putImageData(imgData, 0, 0);
   return c;
 }
 
@@ -2742,10 +2780,10 @@ function spawnCattail(x, isSeamMask = false) {
   if (!slot) return false;
   slot.active = true;
   slot.x = x;
-  slot.y = H + 18;
-  slot.scale = isSeamMask ? 0.96 : 0.76 + Math.random() * 0.26;
+  slot.y = H + Math.round(H * (isSeamMask ? 0.085 : 0.08));
+  slot.scale = isSeamMask ? 1.12 : 0.78 + Math.random() * 0.26;
   slot.flipX = isSeamMask ? false : Math.random() < 0.5;
-  slot.speedMult = isSeamMask ? 1.08 : 1.2 + Math.random() * 0.1;
+  slot.speedMult = isSeamMask ? 1.04 : 1.2 + Math.random() * 0.1;
   slot.swayPhase = Math.random() * Math.PI * 2;
   slot.isSeamMask = isSeamMask;
   return true;
@@ -2773,7 +2811,7 @@ function updateWaterFlow(dt) {
       river.bankScrollX = (river.bankScrollX + deltaCove) % BANK_TILE_W;
       if (!river.seamCattailSpawned) {
         river.seamCattailSpawned = true;
-        spawnCattail(river.coveX + 24, true);
+        spawnCattail(river.coveX + 16, true);
       }
     }
 
@@ -2793,7 +2831,7 @@ function updateWaterFlow(dt) {
     for (const c of river.cattails) {
       if (!c.active) continue;
       if (c.isSeamMask) {
-        c.x -= deltaCove * 1.15;
+        c.x -= deltaCove * 1.04;
       } else {
         c.x -= waterDx * c.speedMult;
       }
@@ -4098,28 +4136,28 @@ function drawCoveWaterfallsAndShoreFoam(coveX) {
   ctx.save();
   ctx.lineCap = 'round';
 
-  // Left waterfall (x=334..398, y=118..172)
+  // Left waterfall (x=334..398, y=118..172) — gentle shimmer over painted foam
   const lwX = coveX + 334;
   if (lwX < W + 40 && lwX + 90 > -40) {
     for (let i = 0; i < 6; i++) {
       const fx = lwX + 8 + i * 9.5;
       const shift = (t * 95 + i * 19) % 48;
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(240,253,255,0.62)' : 'rgba(165,243,252,0.48)';
-      ctx.lineWidth = i % 2 === 0 ? 3.2 : 2.1;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(240,253,255,0.36)' : 'rgba(165,243,252,0.28)';
+      ctx.lineWidth = i % 2 === 0 ? 2.6 : 1.8;
       ctx.beginPath();
       ctx.moveTo(fx, 118 + shift * 0.25);
       ctx.quadraticCurveTo(fx + 6, 144, fx + 12, Math.min(173, 134 + shift * 0.88));
       ctx.stroke();
     }
     const pulse = 0.78 + Math.sin(t * 7.2) * 0.2;
-    ctx.fillStyle = `rgba(224,247,255,${(0.42 * pulse).toFixed(2)})`;
+    ctx.fillStyle = `rgba(224,247,255,${(0.24 * pulse).toFixed(2)})`;
     ctx.beginPath();
-    ctx.ellipse(coveX + 374, 173, 30 + Math.sin(t * 5.8) * 4, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(coveX + 374, 173, 28 + Math.sin(t * 5.8) * 3, 7, 0, 0, Math.PI * 2);
     ctx.fill();
     // Light mist
-    ctx.fillStyle = `rgba(240,253,255,${(0.16 + Math.sin(t * 2.9) * 0.05).toFixed(2)})`;
+    ctx.fillStyle = `rgba(240,253,255,${(0.10 + Math.sin(t * 2.9) * 0.03).toFixed(2)})`;
     ctx.beginPath();
-    ctx.ellipse(coveX + 372, 152, 34, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(coveX + 372, 152, 32, 13, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -4129,16 +4167,16 @@ function drawCoveWaterfallsAndShoreFoam(coveX) {
     for (let i = 0; i < 5; i++) {
       const fx = ruX + 8 + i * 11;
       const shift = (t * 88 + i * 13) % 30;
-      ctx.strokeStyle = 'rgba(240,253,255,0.55)';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = 'rgba(240,253,255,0.34)';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(fx, 74 + shift * 0.2);
       ctx.lineTo(fx + 5, Math.min(106, 86 + shift * 0.7));
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(224,247,255,0.38)';
+    ctx.fillStyle = 'rgba(224,247,255,0.22)';
     ctx.beginPath();
-    ctx.ellipse(coveX + 754, 108, 28 + Math.sin(t * 6.4) * 3, 6.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(coveX + 754, 108, 26 + Math.sin(t * 6.4) * 3, 6, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -4148,22 +4186,22 @@ function drawCoveWaterfallsAndShoreFoam(coveX) {
     for (let i = 0; i < 8; i++) {
       const fx = rmX + 6 + i * 12;
       const shift = (t * 108 + i * 17) % 38;
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(240,253,255,0.66)' : 'rgba(186,230,253,0.48)';
-      ctx.lineWidth = i % 2 === 0 ? 3.5 : 2.2;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(240,253,255,0.40)' : 'rgba(186,230,253,0.28)';
+      ctx.lineWidth = i % 2 === 0 ? 2.8 : 1.8;
       ctx.beginPath();
       ctx.moveTo(fx, 92 + shift * 0.22);
       ctx.quadraticCurveTo(fx - 2, 114, fx + 4, Math.min(134, 108 + shift * 0.78));
       ctx.stroke();
     }
     const pulse2 = 0.8 + Math.sin(t * 6.8 + 1.2) * 0.2;
-    ctx.fillStyle = `rgba(224,247,255,${(0.46 * pulse2).toFixed(2)})`;
+    ctx.fillStyle = `rgba(224,247,255,${(0.26 * pulse2).toFixed(2)})`;
     ctx.beginPath();
-    ctx.ellipse(coveX + 858, 134, 48 + Math.sin(t * 5.2) * 5, 9.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(coveX + 858, 134, 46 + Math.sin(t * 5.2) * 4, 8.5, 0, 0, Math.PI * 2);
     ctx.fill();
     // Light mist
-    ctx.fillStyle = `rgba(240,253,255,${(0.18 + Math.sin(t * 2.5 + 0.8) * 0.06).toFixed(2)})`;
+    ctx.fillStyle = `rgba(240,253,255,${(0.12 + Math.sin(t * 2.5 + 0.8) * 0.04).toFixed(2)})`;
     ctx.beginPath();
-    ctx.ellipse(coveX + 856, 118, 52, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(coveX + 856, 118, 48, 14, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -4174,17 +4212,29 @@ function drawCoveWaterfallsAndShoreFoam(coveX) {
     { x: coveX + 474, y: 166, rx: 28, ry: 5, phase: 2.8 },
     { x: coveX + 696, y: 102, rx: 24, ry: 4.5, phase: 4.1 }
   ];
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.8;
   for (const fs of foamSpots) {
     if (fs.x + fs.rx < -20 || fs.x - fs.rx > W + 20) continue;
     const wave = 0.5 + 0.5 * Math.sin(t * 3.1 + fs.phase);
-    ctx.strokeStyle = `rgba(224,247,255,${(0.24 + wave * 0.24).toFixed(2)})`;
+    ctx.strokeStyle = `rgba(224,247,255,${(0.16 + wave * 0.14).toFixed(2)})`;
     ctx.beginPath();
     ctx.ellipse(fs.x, fs.y, fs.rx * (0.94 + wave * 0.08), fs.ry, -0.06, 0.15, Math.PI - 0.15);
     ctx.stroke();
   }
 
   ctx.restore();
+}
+
+function getCoveWaterAtten(x, y) {
+  const coveX = state.river ? state.river.coveX : 0;
+  if (x < coveX) return 1.0;
+  const inCove = Math.min(1, (x - coveX) / 64);
+  let atten = 1 - inCove * 0.48;
+  const rx = x - coveX;
+  if ((rx > 610 && y < 225) || (rx > 310 && rx < 440 && y < 210)) {
+    atten *= 0.55;
+  }
+  return atten;
 }
 
 function drawRiverDebris() {
@@ -4271,7 +4321,7 @@ function drawBackground() {
   if (coveX < W && isImgReady('bgRiver')) {
     if (coveX <= 0.5) {
       ctx.drawImage(assets.bgRiver, 0, 0, W, H);
-    } else {
+    } else if (riverCache.coveLeftEdge) {
       const img = assets.bgRiver;
       const solidCut = COVE_SEAM_W - 2;
       const srcCut = Math.floor(img.naturalWidth * (solidCut / W));
@@ -4289,9 +4339,9 @@ function drawBackground() {
           H
         );
       }
-      if (riverCache.coveLeftEdge) {
-        ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
-      }
+      ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
+    } else {
+      ctx.drawImage(assets.bgRiver, coveX, 0, W, H);
     }
   } else if (coveX <= 0.5) {
     const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -4313,14 +4363,15 @@ function drawBackground() {
     const y = topY + (botY - topY) * s.laneT;
     const wave = Math.sin(state.time * 2.4 + s.phase) * (2.2 + s.laneT * 2.4);
     const widthScale = 0.72 + s.laneT * 0.85;
+    const atten = getCoveWaterAtten(clampedX, y);
     if (s.tier === 0) {
-      ctx.strokeStyle = `rgba(224, 247, 255, ${(0.16 + s.laneT * 0.14).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(224, 247, 255, ${((0.16 + s.laneT * 0.14) * atten).toFixed(3)})`;
       ctx.lineWidth = 1.6 * widthScale;
     } else if (s.tier === 1) {
-      ctx.strokeStyle = `rgba(103, 232, 249, ${(0.12 + s.laneT * 0.12).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(103, 232, 249, ${((0.12 + s.laneT * 0.12) * atten).toFixed(3)})`;
       ctx.lineWidth = 2.4 * widthScale;
     } else {
-      ctx.strokeStyle = `rgba(240, 253, 255, ${(0.10 + s.laneT * 0.14).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(240, 253, 255, ${((0.10 + s.laneT * 0.14) * atten).toFixed(3)})`;
       ctx.lineWidth = 1.9 * widthScale;
     }
     ctx.beginPath();
@@ -4360,17 +4411,18 @@ function drawForegroundWaterSheen() {
     const botY = getVisualRiverBottomY(clampedX);
     const y = topY + (botY - topY) * s.laneT;
     const wave = Math.sin(state.time * 3.1 + s.phase) * 2.8;
+    const atten = getCoveWaterAtten(clampedX, y);
     if (s.kind === 0) {
       // Sunlit surface glint
-      ctx.strokeStyle = 'rgba(240, 253, 255, 0.17)';
+      ctx.strokeStyle = `rgba(240, 253, 255, ${(0.17 * atten).toFixed(3)})`;
       ctx.lineWidth = 1.6;
     } else if (s.kind === 1) {
       // Translucent turquoise sheen band
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.12)';
+      ctx.strokeStyle = `rgba(103, 232, 249, ${(0.12 * atten).toFixed(3)})`;
       ctx.lineWidth = 3.2;
     } else {
       // Thin drifting foam ribbon
-      ctx.strokeStyle = 'rgba(207, 250, 254, 0.2)';
+      ctx.strokeStyle = `rgba(207, 250, 254, ${(0.2 * atten).toFixed(3)})`;
       ctx.lineWidth = 2.0;
     }
     ctx.beginPath();
@@ -4386,10 +4438,10 @@ function drawForegroundCattails() {
   const img = assets.fgCattails;
   const aspect = img.naturalWidth / img.naturalHeight;
   ctx.save();
-  ctx.globalAlpha = 0.94;
+  ctx.globalAlpha = 0.96;
   for (const c of state.river.cattails) {
     if (!c.active) continue;
-    const h = 155 * c.scale;
+    const h = Math.round(H * 0.305) * c.scale;
     const w = h * aspect;
     const sway = Math.sin(state.time * 2.3 + c.swayPhase) * 0.032;
     ctx.save();
