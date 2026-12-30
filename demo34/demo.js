@@ -308,6 +308,13 @@ const ASSET_PATHS = {
   bgBankScroll: './assets/bg_bank_scroll.jpg',
   bgWaterScroll: './assets/bg_water_scroll.jpg',
   fgCattails: './assets/fg_cattails_cluster.png',
+  fgReedsTall: './assets/fg_reeds_tall.webp',
+  fgFernBush: './assets/fg_fern_bush.webp',
+  fgLilypadCluster: './assets/fg_lilypad_cluster.webp',
+  envAlgaeRibbon: './assets/env_algae_ribbon.webp',
+  envAlgaeBush: './assets/env_algae_bush.webp',
+  envLilypadSmall: './assets/env_lilypad_small.webp',
+  fxWhirlpoolSpiral: './assets/fx_whirlpool_spiral.webp',
   boat: './assets/boat.png',
   bossSwimA: './assets/boss_pike_swim_a.png',
   bossSwimB: './assets/boss_pike_swim_b.png',
@@ -1207,9 +1214,62 @@ function createRiverState() {
       flipX: false,
       speedMult: 1.25,
       swayPhase: Math.random() * Math.PI * 2,
-      isSeamMask: false
-    }))
+      isSeamMask: false,
+      kind: 'fgCattails'
+    })),
+    ambient: createAmbientPool()
   };
+}
+
+// Foreground foliage kinds: sprite key, height as fraction of H, anchor offset (fraction of H below canvas bottom), sway factor
+const FG_KINDS = {
+  fgCattails: { h: 0.305, yOff: 0.08, sway: 1, alpha: 0.96 },
+  fgReedsTall: { h: 0.335, yOff: 0.085, sway: 1, alpha: 0.96 },
+  fgFernBush: { h: 0.205, yOff: 0.05, sway: 0.35, alpha: 0.96 },
+  fgLilypadCluster: { h: 0.2, yOff: 0.0, sway: 0.25, alpha: 0.94 }
+};
+const FG_POOL = [
+  ['fgCattails', 0.4],
+  ['fgReedsTall', 0.25],
+  ['fgFernBush', 0.2],
+  ['fgLilypadCluster', 0.15]
+];
+function pickFgKind() {
+  let r = Math.random();
+  for (const [k, w] of FG_POOL) {
+    if ((r -= w) <= 0) return k;
+  }
+  return 'fgCattails';
+}
+
+// Fixed pool of ambient water objects (no per-frame allocation): muted algae under combat layers, rare small lilies on the surface
+function createAmbientPool() {
+  const pool = [];
+  for (let i = 0; i < 8; i++) {
+    pool.push({
+      type: i % 2 === 0 ? 'envAlgaeRibbon' : 'envAlgaeBush',
+      x: Math.random() * (W + 300) - 100,
+      laneT: 0.1 + Math.random() * 0.8,
+      scale: 0.7 + Math.random() * 0.5,
+      speed: 34 + Math.random() * 26,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.26 + Math.random() * 0.16,
+      flip: Math.random() < 0.5
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    pool.push({
+      type: 'envLilypadSmall',
+      x: Math.random() * (W + 400),
+      laneT: 0.12 + Math.random() * 0.76,
+      scale: 0.55 + Math.random() * 0.3,
+      speed: 28 + Math.random() * 16,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.9,
+      flip: Math.random() < 0.5
+    });
+  }
+  return pool;
 }
 
 function clearForegroundCattails() {
@@ -2302,7 +2362,11 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
   const cfg = ENEMY_CFG[type];
   const diff = getDifficultyConfig();
   const enemyHp = diff.enemyHp[type] || cfg.hp;
-  const sx = xOverride !== null ? xOverride : W + 62;
+  let sx = xOverride !== null ? xOverride : W + 62;
+  if (type === 'torpedo' && isHardMode() && state.boat) {
+    // Hard: no warning pause, so guarantee an honest horizontal gap from the hull
+    sx = Math.max(sx, state.boat.x + 300);
+  }
   const topY = getEnemyMinY(W - 40, type);
   const botY = getEnemyMaxY(W - 40);
   const rawY = yOverride !== null ? yOverride : topY + Math.random() * Math.max(40, botY - topY);
@@ -2341,7 +2405,7 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
     spitHoldTimer: 0,
     snapTimer: 0,
     snapCd: 0,
-    warnT: type === 'torpedo' ? cfg.warnT : 0,
+    warnT: type === 'torpedo' && !isHardMode() ? cfg.warnT : 0,
     targetX,
     _lastKbShotId: null
   };
@@ -2947,6 +3011,12 @@ function spawnCattail(x, isSeamMask = false) {
   slot.speedMult = isSeamMask ? 1.04 : 1.2 + Math.random() * 0.1;
   slot.swayPhase = Math.random() * Math.PI * 2;
   slot.isSeamMask = isSeamMask;
+  slot.kind = isSeamMask ? 'fgCattails' : pickFgKind();
+  if (!isSeamMask) {
+    const k = FG_KINDS[slot.kind];
+    slot.y = H + Math.round(H * k.yOff);
+    slot.scale = 0.85 + Math.random() * 0.3;
+  }
   return true;
 }
 
@@ -3000,6 +3070,17 @@ function updateWaterFlow(dt) {
     }
   } else {
     river.coveX = 0;
+  }
+
+  if (river.ambient) {
+    for (const a of river.ambient) {
+      a.x -= a.speed * mult * dt;
+      if (a.x < -170) {
+        a.x = W + 120 + Math.random() * 260;
+        a.laneT = 0.1 + Math.random() * 0.8;
+        a.flip = Math.random() < 0.5;
+      }
+    }
   }
 
   for (const s of flowStreaks) {
@@ -3563,9 +3644,11 @@ function updateEnemies(dt) {
       e.y += e.vy * dt;
       e.tilt = Math.max(-0.18, Math.min(0.18, e.vy * -0.001));
       if (dist < 180 && e.snapCd <= 0) {
-        e.snapTimer = 0.18;
         e.snapCd = 0.78;
-        spawnRipple(e.x - 18, e.y + 4, 4, 20, 'rgba(224,247,255,0.68)', 1.8);
+        if (!isHardMode()) {
+          e.snapTimer = 0.18;
+          spawnRipple(e.x - 18, e.y + 4, 4, 20, 'rgba(224,247,255,0.68)', 1.8);
+        }
       }
     } else if (e.type === 'pike') {
       const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
@@ -3598,7 +3681,7 @@ function updateEnemies(dt) {
         });
         spawnRipple(mouth.x, mouth.y, 4, 24, 'rgba(34, 211, 238, 0.85)', 2.2);
         spawnSplash(mouth.x, mouth.y, 4, 65, '#a5f3fc', 2.4);
-        e.spitHoldTimer = 0.12;
+        e.spitHoldTimer = isHardMode() ? 0.05 : 0.12;
         e.fireCd = ENEMY_CFG.spitter.fireCd;
       }
     } else if (e.type === 'torpedo') {
@@ -4627,21 +4710,54 @@ function drawForegroundWaterSheen() {
 }
 
 function drawForegroundCattails() {
-  if (!isImgReady('fgCattails') || !state.river) return;
-  const img = assets.fgCattails;
-  const aspect = img.naturalWidth / img.naturalHeight;
+  if (!state.river) return;
   ctx.save();
-  ctx.globalAlpha = 0.96;
   for (const c of state.river.cattails) {
     if (!c.active) continue;
-    const h = Math.round(H * 0.305) * c.scale;
+    const kind = FG_KINDS[c.kind] ? c.kind : 'fgCattails';
+    if (!isImgReady(kind)) continue;
+    const cfg = FG_KINDS[kind];
+    const img = assets[kind];
+    const aspect = img.naturalWidth / img.naturalHeight;
+    const h = Math.round(H * cfg.h) * c.scale;
     const w = h * aspect;
-    const sway = Math.sin(state.time * 2.3 + c.swayPhase) * 0.032;
+    const sway = Math.sin(state.time * 2.3 + c.swayPhase) * 0.032 * cfg.sway;
+    ctx.globalAlpha = cfg.alpha;
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(sway);
     if (c.flipX) ctx.scale(-1, 1);
     ctx.drawImage(img, -w / 2, -h, w, h);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// Muted underwater algae (under enemies/bullets/boat) and rare surface lily pads
+function drawAmbientWater() {
+  const river = state.river;
+  if (!river || !river.ambient) return;
+  ctx.save();
+  for (const a of river.ambient) {
+    if (!isImgReady(a.type)) continue;
+    if (a.x > river.coveX + 40) continue;
+    const cx = Math.max(0, Math.min(W, a.x));
+    const topY = getVisualRiverTopY(cx);
+    const botY = getVisualRiverBottomY(cx);
+    const img = assets[a.type];
+    const isLily = a.type === 'envLilypadSmall';
+    const baseW = a.type === 'envAlgaeRibbon' ? 210 : a.type === 'envAlgaeBush' ? 96 : 76;
+    const w = baseW * a.scale;
+    const h = w * (img.naturalHeight / img.naturalWidth);
+    const bob = Math.sin(state.time * (isLily ? 1.6 : 1.1) + a.phase);
+    const y = topY + (botY - topY) * a.laneT + bob * (isLily ? 2.2 : 4);
+    const edge = Math.min(1, Math.max(0, Math.min(a.x + 120, W + 140 - a.x) / 120));
+    ctx.globalAlpha = a.alpha * edge;
+    ctx.save();
+    ctx.translate(a.x, y);
+    ctx.rotate(Math.sin(state.time * 0.9 + a.phase) * (isLily ? 0.05 : 0.09));
+    if (a.flip) ctx.scale(-1, 1);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
   ctx.restore();
@@ -5000,7 +5116,7 @@ function drawEnemyEntity(e) {
     undul = { slices: 10, amp: 5.0, phase: e.animTime * 10.5 };
     wake = 1.15;
   } else {
-    const windup = e.fireCd <= 0.32 && e.x > 160 && e.x < W - 20;
+    const windup = !isHardMode() && e.fireCd <= 0.32 && e.x > 160 && e.x < W - 20;
     key = e.spitHoldTimer > 0 || windup ? 'enemySpitterSpit' : 'enemySpitterIdle';
     submerge = 0.5;
     undul = { slices: 8, amp: 3.0, phase: e.animTime * 7.2 };
@@ -5152,8 +5268,19 @@ function drawWhirlpools() {
     ctx.arc(0, 0, ry, 0, Math.PI * 2);
     ctx.fill();
 
+    // Painted spiral sprite drawn in the same (rx/ry-squashed) frame -> 3/4 ellipse; slower spin in telegraph
+    const spiralReady = isImgReady('fxWhirlpoolSpiral');
+    if (spiralReady) {
+      const d = ry * 2.08;
+      ctx.save();
+      ctx.globalAlpha = alpha * (isTelegraph ? 0.72 : 0.92);
+      ctx.rotate(wp.rot);
+      ctx.drawImage(assets.fxWhirlpoolSpiral, -d / 2, -d / 2, d, d);
+      ctx.restore();
+    }
+
     // Rotating spiral turquoise-white foam arms (pure Canvas 2D, no scratch canvas allocation)
-    const armCount = isTelegraph ? 3 : 4;
+    const armCount = spiralReady ? 0 : isTelegraph ? 3 : 4;
     ctx.lineCap = 'round';
     for (let arm = 0; arm < armCount; arm++) {
       const baseAngle = wp.rot + (arm / armCount) * Math.PI * 2;
@@ -5496,6 +5623,7 @@ function render() {
       drawApproachCalmShadow(state.approach.calmShadowX, state.approach.calmShadowY);
     }
   }
+  drawAmbientWater();
   drawSubsurfaceSheen();
   drawWhirlpools();
 
