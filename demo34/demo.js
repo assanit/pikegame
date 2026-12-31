@@ -247,7 +247,7 @@ const BOAT_GRAB_CFG = {
   cooldown: 11.5,
   approachDur: 0.72,
   hardApproachDur: 0.52,
-  holdDur: 3.0,
+  holdDur: { easy: 2.8, normal: 2.5, hard: 2.4 },
   tapsNeeded: { easy: 3, normal: 4, hard: 5 },
   bonkDmgToBoss: 24,
   bonkSpecialCharge: 22,
@@ -255,6 +255,10 @@ const BOAT_GRAB_CFG = {
   failDamage: 1,
   grabExitDashGuard: 0.25
 };
+
+function getBoatGrabHoldDur() {
+  return BOAT_GRAB_CFG.holdDur[state.difficulty] || 2.5;
+}
 
 const LEVEL1_PACE = {
   approachDuration: 65,
@@ -409,8 +413,8 @@ const SPRITE_ALIGN = {
   boatOarBonk: { drawScale: 1.138, anchorX: 0.472, anchorY: 0.605 },
   bossSwimA: { drawScale: 1.32, anchorX: 0.5, anchorY: 0.5 },
   bossSwimB: { drawScale: 1.32, anchorX: 0.5, anchorY: 0.5 },
-  bossSwimC: { drawScale: 1.35, anchorX: 0.5, anchorY: 0.54 },
-  bossSwimD: { drawScale: 1.34, anchorX: 0.5, anchorY: 0.53 },
+  bossSwimC: { drawScale: 1.34, anchorX: 0.5, anchorY: 0.515 },
+  bossSwimD: { drawScale: 1.35, anchorX: 0.5, anchorY: 0.465 },
   bossSmug: { drawScale: 0.96, anchorX: 0.52, anchorY: 0.46 },
   bossAttack: { drawScale: 1.06, anchorX: 0.52, anchorY: 0.46 },
   bossDive: { drawScale: 1.16, anchorX: 0.48, anchorY: 0.48 },
@@ -1222,6 +1226,7 @@ function createBoss() {
     warnY: BOAT_CFG.startY,
     spriteKey: 'bossSwimA',
     grabSub: 'none', // none | approach | latch
+    grabQuickApproach: false,
     grabTimer: 0,
     grabTaps: 0,
     grabTapsNeeded: BOAT_GRAB_CFG.tapsNeeded.normal,
@@ -1737,6 +1742,7 @@ function endBattle(victory) {
   state.mode = victory ? 'victory' : 'gameover';
   if (state.boss) {
     state.boss.grabSub = 'none';
+    state.boss.grabQuickApproach = false;
     state.boss.grabTimer = 0;
   }
   if (state.boat) state.boat.oarBonkTimer = 0;
@@ -2833,7 +2839,7 @@ function spawnWhirlpool(x, y, riverH) {
   let wx = Math.max(220, Math.min(W - 95, x));
   let span = getRiverSpan(wx);
   let visualTop = wx < (state.river ? state.river.coveX : 0) ? RIVER_SCROLL_SHORE_Y + 14 : span.top;
-  let minWpY = Math.max(span.top, visualTop) + ry + 22;
+  let minWpY = Math.max(span.top, visualTop) + ry + 34;
   let wy = Math.max(minWpY, Math.min(span.bottom - ry - 10, y));
 
   // On "Хижак", whirlpools start active immediately, so guarantee honest offset from boat
@@ -2841,7 +2847,7 @@ function spawnWhirlpool(x, y, riverH) {
     wx = Math.min(W - 110, Math.max(wx, b.x + cfg.hardMinBoatDist));
     span = getRiverSpan(wx);
     visualTop = wx < (state.river ? state.river.coveX : 0) ? RIVER_SCROLL_SHORE_Y + 14 : span.top;
-    minWpY = Math.max(span.top, visualTop) + ry + 22;
+    minWpY = Math.max(span.top, visualTop) + ry + 34;
     if (Math.hypot(wx - b.x, wy - b.y) < cfg.hardMinBoatDist) {
       wy = b.y > span.mid ? minWpY : span.bottom - ry - 12;
     }
@@ -2903,7 +2909,7 @@ function updateWhirlpools(dt) {
     const clampedX = Math.max(0, Math.min(W, wp.x));
     const span = getRiverSpan(clampedX);
     const visualTop = clampedX < (state.river ? state.river.coveX : 0) ? RIVER_SCROLL_SHORE_Y + 14 : span.top;
-    wp.y = Math.max(Math.max(span.top, visualTop) + wp.ry + 18, Math.min(span.bottom - wp.ry - 8, wp.y));
+    wp.y = Math.max(Math.max(span.top, visualTop) + wp.ry + 30, Math.min(span.bottom - wp.ry - 8, wp.y));
 
     if (!wp.active && wp.age >= wp.telegraphDur) {
       wp.active = true;
@@ -3108,7 +3114,7 @@ function updateTeaser(dt) {
       } else {
         // Staggered whirlpools in upper & lower halves with clear >= 112 px corridor
         const ry = Math.round(LEVEL1_PACE.whirlpool.radiusFrac * midSpan.height);
-        const topWpY = Math.max(midSpan.top, RIVER_SCROLL_SHORE_Y + 14) + ry + 24;
+        const topWpY = Math.max(midSpan.top, RIVER_SCROLL_SHORE_Y + 14) + ry + 36;
         const botWpY = midSpan.bottom - ry - 14;
         spawnWhirlpool(545, topWpY, midSpan.height);
         spawnWhirlpool(695, botWpY, midSpan.height);
@@ -3118,9 +3124,10 @@ function updateTeaser(dt) {
     if (t.tailWavesSpawned < cfg.tailWaveCount) {
       t.tailWaveTimer -= dt;
       if (t.tailWaveTimer <= 0) {
-        const wSpan = getRiverSpan(t.x - 95);
+        const waveX = Math.max(460, t.x - 168);
+        const wSpan = getRiverSpan(waveX);
         if (t.which === 1) {
-          spawnTailWave(t.x - 86, t.singleLaneY, wSpan.height * cfg.zoneHeightFrac);
+          spawnTailWave(waveX, t.singleLaneY, wSpan.height * cfg.zoneHeightFrac);
         } else {
           // Broad upper/lower waves covering ~50% zone
           const waveH = wSpan.height * 0.46;
@@ -3128,7 +3135,7 @@ function updateTeaser(dt) {
             t.tailWavesSpawned % 2 === 0
               ? wSpan.top + waveH * 0.5 + 8
               : wSpan.bottom - waveH * 0.5 - 8;
-          spawnTailWave(t.x - 86, wy, waveH);
+          spawnTailWave(waveX, wy, waveH);
         }
         t.tailWavesSpawned += 1;
         t.tailWaveTimer = cfg.tailWaveInterval;
@@ -3503,7 +3510,7 @@ function updateBoat(dt) {
   b.y += b.vy * dt;
 
   // Clamp boat inside left river channel (keep biting pike in viewport when grabbed)
-  const clampMaxX = grabbed ? Math.min(BOAT_CFG.maxX, W - 290) : BOAT_CFG.maxX;
+  const clampMaxX = grabbed ? Math.min(BOAT_CFG.maxX, W - 305) : BOAT_CFG.maxX;
   b.x = Math.max(BOAT_CFG.minX, Math.min(clampMaxX, b.x));
   const minY = getRiverTopY(b.x) + 18;
   const maxY = getRiverBottomY(b.x) - 24;
@@ -3647,10 +3654,11 @@ function updateBoss(dt) {
         if (canGrab) {
           boss.state = 'boat_grab';
           boss.grabSub = 'approach';
+          boss.grabQuickApproach = false;
           boss.stateT = 0;
           boss.grabTaps = 0;
           boss.grabTapsNeeded = BOAT_GRAB_CFG.tapsNeeded[state.difficulty] || 4;
-          boss.grabTimer = BOAT_GRAB_CFG.holdDur;
+          boss.grabTimer = getBoatGrabHoldDur();
           boss.grabCd = BOAT_GRAB_CFG.cooldown;
           boss.spriteKey = 'bossSwimA';
           if (!hard) {
@@ -3797,7 +3805,9 @@ function updateBoss(dt) {
       boss.submerge = 0.74;
     }
   } else if (boss.state === 'boat_grab') {
-    const approachDur = hard ? BOAT_GRAB_CFG.hardApproachDur : BOAT_GRAB_CFG.approachDur;
+    const approachDur = boss.grabQuickApproach
+      ? (hard ? 0.22 : 0.30)
+      : (hard ? BOAT_GRAB_CFG.hardApproachDur : BOAT_GRAB_CFG.approachDur);
     const grabOffsetX = 156;
     const targetX = b.x + grabOffsetX;
     const targetY = b.y + 6;
@@ -3807,25 +3817,28 @@ function updateBoss(dt) {
       boss.jumpH = 0;
       boss.submerge += (0.46 - boss.submerge) * Math.min(1, dt * 8);
       boss.scale += (1 - boss.scale) * Math.min(1, dt * 8);
-      const followRate = hard ? 8.5 : 6.2;
+      const followRate = boss.grabQuickApproach ? 12.0 : (hard ? 8.5 : 6.2);
+      const latchDist = boss.grabQuickApproach ? 48 : 28;
       boss.x += (targetX - boss.x) * Math.min(1, dt * followRate);
       boss.y += (targetY - boss.y) * Math.min(1, dt * followRate);
       boss.tilt = Math.max(-0.14, Math.min(0.14, (targetY - boss.y) * 0.002));
       if (Math.random() < dt * 16) {
         spawnRipple(boss.x + 56, boss.y + 12, 8, 42, 'rgba(224,247,255,0.52)', 2.0);
       }
-      if (boss.stateT >= approachDur || Math.hypot(boss.x - targetX, boss.y - targetY) < 28) {
+      if (boss.stateT >= approachDur || Math.hypot(boss.x - targetX, boss.y - targetY) < latchDist) {
         if (b.shieldInvulnTimer > 0 || b.dashTimer > 0) {
           boss.state = 'stalk';
           boss.grabSub = 'none';
+          boss.grabQuickApproach = false;
           boss.stateT = 0;
           boss.tilt = 0;
           spawnPopup(b.x, b.y - 54, 'ВІДБИТО!', '#67e8f9', 16);
           spawnSplash(b.x + 68, b.y, 14, 150, '#67e8f9', 3.6);
         } else {
           boss.grabSub = 'latch';
+          boss.grabQuickApproach = false;
           boss.stateT = 0;
-          boss.grabTimer = BOAT_GRAB_CFG.holdDur;
+          boss.grabTimer = getBoatGrabHoldDur();
           boss.grabTaps = 0;
           b.x = Math.max(BOAT_CFG.minX, Math.min(Math.min(BOAT_CFG.maxX, W - 305), b.x));
           b.fireBufferTimer = 0;
@@ -4026,19 +4039,43 @@ function updateBoss(dt) {
     }
 
     if (p >= 1) {
-      boss.state = 'stun';
-      boss.stateT = 0;
-      boss.jumpH = 0;
-      boss.scale = 1;
-      boss.tilt = 0;
-      boss.submerge = 0.46;
-      boss.stunDurOverride = 0;
-      boss.spriteKey = isImgReady('bossStun') ? 'bossStun' : 'bossSmug';
-      state.shake = Math.max(state.shake, 9);
-      SFX.splash(true);
-      spawnSplash(boss.x, boss.warnY + 18, 20, 195, '#e0f7ff', 4.0, 38);
-      spawnRipple(boss.x, boss.warnY + 14, 20, 118, 'rgba(224,247,255,0.88)', 4.2);
-      spawnPopup(boss.x, boss.y - 78, 'ВІДКРИТА! СТРІЛЯЙ!', '#86efac', 16);
+      if (boss.phase >= 3 && state.mode === 'boss' && isGameplayMode()) {
+        boss.state = 'boat_grab';
+        boss.grabSub = 'approach';
+        boss.grabQuickApproach = true;
+        boss.stateT = 0;
+        boss.jumpH = 0;
+        boss.scale = 1;
+        boss.tilt = 0;
+        boss.submerge = 0.44;
+        boss.stunDurOverride = 0;
+        boss.grabTaps = 0;
+        boss.grabTapsNeeded = BOAT_GRAB_CFG.tapsNeeded[state.difficulty] || 4;
+        boss.grabTimer = getBoatGrabHoldDur();
+        boss.grabCd = BOAT_GRAB_CFG.cooldown;
+        boss.spriteKey = isImgReady('bossGrabA') ? 'bossGrabA' : 'bossSwimA';
+        state.shake = Math.max(state.shake, 9);
+        SFX.splash(true);
+        spawnSplash(boss.x, boss.warnY + 18, 20, 195, '#e0f7ff', 4.0, 38);
+        spawnRipple(boss.x, boss.warnY + 14, 20, 118, 'rgba(251, 191, 36, 0.88)', 4.2);
+        if (!hard) {
+          spawnPopup(boss.x, boss.y - 78, 'ЗАХВАТ!', '#fbbf24', 18);
+        }
+      } else {
+        boss.state = 'stun';
+        boss.stateT = 0;
+        boss.jumpH = 0;
+        boss.scale = 1;
+        boss.tilt = 0;
+        boss.submerge = 0.46;
+        boss.stunDurOverride = 0;
+        boss.spriteKey = isImgReady('bossStun') ? 'bossStun' : 'bossSmug';
+        state.shake = Math.max(state.shake, 9);
+        SFX.splash(true);
+        spawnSplash(boss.x, boss.warnY + 18, 20, 195, '#e0f7ff', 4.0, 38);
+        spawnRipple(boss.x, boss.warnY + 14, 20, 118, 'rgba(224,247,255,0.88)', 4.2);
+        spawnPopup(boss.x, boss.y - 78, 'ВІДКРИТА! СТРІЛЯЙ!', '#86efac', 16);
+      }
     }
   } else if (boss.state === 'stun') {
     boss.spriteKey = isImgReady('bossStun') ? 'bossStun' : 'bossSmug';
@@ -5418,7 +5455,7 @@ function drawBoat() {
     const py = Math.max(getRiverTopY(b.x) + 26, b.y - 84);
     const pillW = 148;
     const pillH = 30;
-    const frac = Math.max(0, Math.min(1, boss.grabTimer / BOAT_GRAB_CFG.holdDur));
+    const frac = Math.max(0, Math.min(1, boss.grabTimer / getBoatGrabHoldDur()));
     const pulse = 0.82 + Math.sin(state.time * 18) * 0.18;
     ctx.save();
     ctx.translate(b.x, py);
@@ -5849,9 +5886,9 @@ function drawTailWaves() {
       const crestCount = tw.height <= 95 ? 2 : tw.height <= 125 ? 3 : 4;
       const crestH = Math.max(66, (tw.height * 1.2) / (crestCount * 0.5 + 0.5));
       const crestW = crestH * natAspect;
-      const spanY = Math.max(0, tw.height - crestH * 0.54);
-      const bw = Math.min(960, Math.ceil(Math.max(tw.width + 92, crestW + 84)));
-      const bh = Math.min(720, Math.ceil(Math.max(tw.height + 56, crestH + 56)));
+      const spanY = Math.max(0, tw.height - crestH * 0.68);
+      const bw = Math.min(960, Math.ceil(Math.max(tw.width + 130, crestW + 130)));
+      const bh = Math.min(720, Math.ceil(Math.max(tw.height + 104, crestH + 104)));
       ensureScratchSize(bw + 4, bh + 4);
       const sctx = scratchMainCtx;
       sctx.clearRect(0, 0, bw + 4, bh + 4);
@@ -5875,22 +5912,25 @@ function drawTailWaves() {
         sctx.restore();
       }
 
-      // Soft horizontal & vertical feather masks dissolve hard rectangular edges
+      // Soft horizontal & vertical feather masks dissolve hard side/top edges
       sctx.globalCompositeOperation = 'destination-in';
-      const hMask = sctx.createLinearGradient(-halfW - 24, 0, halfW + 34, 0);
-      hMask.addColorStop(0, 'rgba(255,255,255,0)');
-      hMask.addColorStop(0.15, 'rgba(255,255,255,1)');
-      hMask.addColorStop(0.6, 'rgba(255,255,255,0.92)');
-      hMask.addColorStop(0.85, 'rgba(255,255,255,0.35)');
-      hMask.addColorStop(1, 'rgba(255,255,255,0)');
+      const hMask = sctx.createLinearGradient(-halfW - 36, 0, halfW + 52, 0);
+      hMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+      hMask.addColorStop(0.26, 'rgba(255,255,255,0.92)');
+      hMask.addColorStop(0.38, 'rgba(255,255,255,1)');
+      hMask.addColorStop(0.58, 'rgba(255,255,255,0.88)');
+      hMask.addColorStop(0.8, 'rgba(255,255,255,0.28)');
+      hMask.addColorStop(1.0, 'rgba(255,255,255,0)');
       sctx.fillStyle = hMask;
       sctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
 
-      const vMask = sctx.createLinearGradient(0, -halfH - 14, 0, halfH + 14);
-      vMask.addColorStop(0, 'rgba(255,255,255,0)');
-      vMask.addColorStop(0.14, 'rgba(255,255,255,1)');
-      vMask.addColorStop(0.86, 'rgba(255,255,255,1)');
-      vMask.addColorStop(1, 'rgba(255,255,255,0)');
+      const vMask = sctx.createLinearGradient(0, -halfH - 28, 0, halfH + 28);
+      vMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+      vMask.addColorStop(0.24, 'rgba(255,255,255,0.95)');
+      vMask.addColorStop(0.34, 'rgba(255,255,255,1)');
+      vMask.addColorStop(0.66, 'rgba(255,255,255,1)');
+      vMask.addColorStop(0.76, 'rgba(255,255,255,0.95)');
+      vMask.addColorStop(1.0, 'rgba(255,255,255,0)');
       sctx.fillStyle = vMask;
       sctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
 
