@@ -137,7 +137,7 @@ async function runBotMatch(page, { difficulty, skipToBoss, maxSimSec, seedNote }
           }
         }
 
-        // Boss handling — strictly honest on "hard" (NO peeking at hidden dive_approach position)
+        // Boss handling — strictly honest on "normal" and "hard" (NO peeking at hidden dive_approach position)
         const boss = s.boss;
         if (boss.active && boss.state === 'boat_grab' && boss.grabSub === 'latch') {
           return {
@@ -154,7 +154,7 @@ async function runBotMatch(page, { difficulty, skipToBoss, maxSimSec, seedNote }
           boss.active &&
           (boss.isTeaser ||
             boss.state !== 'dive_approach' ||
-            (s.difficulty !== 'hard' ? boss.shadowVisible : boss.shadowVisible));
+            boss.shadowVisible);
         if (canSeeBossDanger) {
           if (boss.state === 'lunge_warn' || boss.state === 'lunge_dash') {
             if (Math.abs(b.y - boss.y) < 110) {
