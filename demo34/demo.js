@@ -526,10 +526,15 @@ function samplePolylineY(pts, lx) {
   return pts[pts.length - 1][1];
 }
 
-function getVisualShoreContourY(x, coveX) {
+function isCoveBridgeActive() {
+  return Boolean(state.river && state.river.bridgeEntered && state.river.coveX > 0.5);
+}
+
+function getVisualShoreContourY(x, coveX, bridgeActive = isCoveBridgeActive()) {
   if (x >= coveX) {
     return samplePolylineY(COVE_SHORE_CONTOUR, x - coveX);
   }
+  if (!bridgeActive) return RIVER_SCROLL_SHORE_Y;
   const bx = x - (coveX - COVE_BRIDGE_ADVANCE);
   if (bx <= BRIDGE_SHORE_CONTOUR[0][0]) return RIVER_SCROLL_SHORE_Y;
   return samplePolylineY(BRIDGE_SHORE_CONTOUR, bx);
@@ -3685,6 +3690,7 @@ function updateWaterFlow(dt) {
     }
   } else {
     river.coveX = 0;
+    river.bridgeEntered = false;
   }
 
   if (river.ambient) {
@@ -5333,19 +5339,22 @@ function getCoveWaterAtten(x, y) {
 
 // Clips water streaks, sheen, debris, and algae strictly to open water (never over bridge bank, bg_river boulder, or bank)
 function clipToVisualWater(coveX) {
+  const bridgeActive = isCoveBridgeActive();
   ctx.beginPath();
-  ctx.moveTo(0, getVisualShoreContourY(0, coveX));
+  ctx.moveTo(0, getVisualShoreContourY(0, coveX, bridgeActive));
   if (coveX > 0) {
-    const bridgeLeftX = coveX - COVE_BRIDGE_ADVANCE;
-    const bridgeLimit = Math.min(W, coveX);
-    for (let i = 0; i < BRIDGE_SHORE_CONTOUR.length; i++) {
-      const px = bridgeLeftX + BRIDGE_SHORE_CONTOUR[i][0];
-      if (px > 0 && px < bridgeLimit) {
-        ctx.lineTo(px, BRIDGE_SHORE_CONTOUR[i][1]);
+    if (bridgeActive) {
+      const bridgeLeftX = coveX - COVE_BRIDGE_ADVANCE;
+      const bridgeLimit = Math.min(W, coveX);
+      for (let i = 0; i < BRIDGE_SHORE_CONTOUR.length; i++) {
+        const px = bridgeLeftX + BRIDGE_SHORE_CONTOUR[i][0];
+        if (px > 0 && px < bridgeLimit) {
+          ctx.lineTo(px, BRIDGE_SHORE_CONTOUR[i][1]);
+        }
       }
     }
     if (coveX < W) {
-      ctx.lineTo(coveX, getVisualShoreContourY(coveX - 0.01, coveX));
+      ctx.lineTo(coveX, getVisualShoreContourY(coveX - 0.01, coveX, bridgeActive));
       ctx.lineTo(coveX, COVE_SHORE_CONTOUR[0][1]);
     }
   }
@@ -5358,7 +5367,7 @@ function clipToVisualWater(coveX) {
       }
     }
   }
-  ctx.lineTo(W, getVisualShoreContourY(W, coveX));
+  ctx.lineTo(W, getVisualShoreContourY(W, coveX, bridgeActive));
   ctx.lineTo(W, H);
   ctx.lineTo(0, H);
   ctx.closePath();
@@ -5418,9 +5427,9 @@ function drawRiverDebris() {
 function drawBackground() {
   const river = state.river;
   const coveX = river ? river.coveX : 0;
-  const hasBridge = isImgReady('bgCoveTransition');
-  const bridgeLeftX = coveX - COVE_BRIDGE_ADVANCE;
-  const scrollClipRight = Math.min(W, hasBridge ? bridgeLeftX + COVE_BRIDGE_LEFT_FEATHER : coveX + COVE_SEAM_W);
+  const bridgeActive = Boolean(river && river.bridgeEntered) && isImgReady('bgCoveTransition') && coveX > 0.5;
+  const bridgeLeftX = bridgeActive ? coveX - COVE_BRIDGE_ADVANCE : W;
+  const scrollClipRight = Math.min(W, bridgeActive ? bridgeLeftX + COVE_BRIDGE_LEFT_FEATHER : coveX + COVE_SEAM_W);
 
   if (coveX > 0.5 && scrollClipRight > 0) {
     ctx.save();
@@ -5453,7 +5462,7 @@ function drawBackground() {
   }
 
   // Transition bridge locked to bg_river.jpg at 1.0x speed
-  if (hasBridge && coveX > 0.5 && bridgeLeftX < W) {
+  if (bridgeActive && bridgeLeftX < W) {
     const bImg = assets.bgCoveTransition;
     if (riverCache.coveBridgeLeftEdge) {
       const solidCut = COVE_BRIDGE_LEFT_FEATHER - 2;
