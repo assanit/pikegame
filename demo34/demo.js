@@ -347,6 +347,9 @@ const OBSTACLE_CFG = {
   rock: { r: 24, drawW: 82, hp: 999, score: 0, destructible: false },
   speed: 98
 };
+const BOSS_OBSTACLE_TYPES = ['log'];
+const COVE_NO_ROCK_PROGRESS = 0.88;
+const BOSS_LOG_SPEED_MULT = 0.7;
 
 const PICKUP_CFG = {
   r: 22,
@@ -363,6 +366,7 @@ const ASSET_PATHS = {
   bgRiver: './assets/bg_river.jpg',
   bgBankScroll: './assets/bg_bank_scroll.jpg',
   bgWaterScroll: './assets/bg_water_scroll.jpg',
+  bgCoveTransition: './assets/bg_cove_transition.jpg',
   fgCattails: './assets/fg_cattails_cluster.png',
   fgReedsTall: './assets/fg_reeds_tall.webp',
   fgFernBush: './assets/fg_fern_bush.webp',
@@ -473,13 +477,58 @@ const WATER_DRAW_H = H - WATER_TOP_Y;
 const WATER_TILE_W = 960;
 const WATER_SCROLL_BASE = 148;
 const BANK_PARALLAX = 0.35;
-const COVE_SEAM_W = 140;
+const COVE_SEAM_W = 120;
+const COVE_BRIDGE_W = 696;
+const COVE_BRIDGE_ADVANCE = COVE_BRIDGE_W - COVE_SEAM_W; // 576 px
+const COVE_BRIDGE_LEFT_FEATHER = 110;
+const COVE_BRIDGE_START = 0.82;
+const COVE_SETTLE_END = 0.99;
+
+const BRIDGE_SHORE_CONTOUR = [
+  [440, RIVER_SCROLL_SHORE_Y],
+  [480, 224],
+  [540, 238],
+  [COVE_BRIDGE_ADVANCE, 244]
+];
+const COVE_SHORE_CONTOUR = [
+  [0, 302],
+  [64, 301],
+  [92, 286],
+  [116, 256],
+  [150, 236],
+  [245, 212],
+  [403, 192],
+  [W, getRiverTopY(W)]
+];
+
+function samplePolylineY(pts, lx) {
+  if (lx <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    if (lx <= x1) {
+      const [x0, y0] = pts[i - 1];
+      const t = (lx - x0) / Math.max(0.001, x1 - x0);
+      return y0 + (y1 - y0) * t;
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+function getVisualShoreContourY(x, coveX) {
+  if (x >= coveX) {
+    return samplePolylineY(COVE_SHORE_CONTOUR, x - coveX);
+  }
+  const bx = x - (coveX - COVE_BRIDGE_ADVANCE);
+  if (bx <= BRIDGE_SHORE_CONTOUR[0][0]) return RIVER_SCROLL_SHORE_Y;
+  return samplePolylineY(BRIDGE_SHORE_CONTOUR, bx);
+}
 
 const assets = {};
 const silhouetteCache = {};
 const riverCache = {
   bankFeathered: null,
-  coveLeftEdge: null
+  coveLeftEdge: null,
+  coveBridgeLeftEdge: null
 };
 
 function makeSilhouetteCanvas(img, color, outlineExpand = 0) {
@@ -534,9 +583,9 @@ function makeFeatheredCoveEdgeCanvas(img) {
   g.drawImage(img, 0, 0, edgeW, natH, 0, 0, edgeW, natH);
 
   // Row-aware seam matching bg_river.jpg left contour (mossy gray boulder sits at x=0..108, y=228..300):
-  // keep bank narrow, boulder edge crisp so it never ghosts over water, and full cosine blend on open water
-  const bankFadeW = Math.max(10, Math.round(edgeW * 0.20));
-  const rockFadeW = Math.max(8, Math.round(edgeW * 0.09));
+  // dissolve canopy before transition oak trunk (x=615), keep boulder rim crisp without ghosting over water, and full cosine blend on open water
+  const bankFadeW = Math.max(12, Math.round(edgeW * 0.30));
+  const rockFadeW = Math.max(8, Math.round(edgeW * 0.13));
   const waterFadeW = edgeW;
   const imgData = g.getImageData(0, 0, edgeW, natH);
   const data = imgData.data;
@@ -567,6 +616,27 @@ function makeFeatheredCoveEdgeCanvas(img) {
   return c;
 }
 
+function makeFeatheredBridgeLeftCanvas(img) {
+  const edgeW = Math.max(8, Math.round(img.naturalWidth * (COVE_BRIDGE_LEFT_FEATHER / COVE_BRIDGE_W)));
+  const natH = img.naturalHeight;
+  const c = document.createElement('canvas');
+  c.width = edgeW;
+  c.height = natH;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, edgeW, natH, 0, 0, edgeW, natH);
+  const imgData = g.getImageData(0, 0, edgeW, natH);
+  const data = imgData.data;
+  for (let x = 0; x < edgeW; x++) {
+    const a = 0.5 - 0.5 * Math.cos(Math.PI * ((x + 0.5) / edgeW));
+    for (let y = 0; y < natH; y++) {
+      const idx = (y * edgeW + x) * 4;
+      data[idx + 3] = Math.round(data[idx + 3] * a);
+    }
+  }
+  g.putImageData(imgData, 0, 0);
+  return c;
+}
+
 function loadAssets() {
   for (const [key, src] of Object.entries(ASSET_PATHS)) {
     const img = new Image();
@@ -578,6 +648,8 @@ function loadAssets() {
         riverCache.bankFeathered = makeFeatheredBankCanvas(img);
       } else if (key === 'bgRiver') {
         riverCache.coveLeftEdge = makeFeatheredCoveEdgeCanvas(img);
+      } else if (key === 'bgCoveTransition') {
+        riverCache.coveBridgeLeftEdge = makeFeatheredBridgeLeftCanvas(img);
       } else if (key.startsWith('boss') || key.startsWith('enemy')) {
         silhouetteCache[key + 'Flash'] = makeSilhouetteCanvas(img, '#ffffff', 0);
       }
@@ -1132,6 +1204,7 @@ function captureRewindSnapshot() {
       bankScrollX: r.bankScrollX,
       waterScrollX: r.waterScrollX,
       coveX: r.coveX,
+      bridgeEntered: Boolean(r.bridgeEntered),
       seamCattailSpawned: r.seamCattailSpawned,
       cattailSpawnCd: r.cattailSpawnCd,
       cattails: cloneObjList(r.cattails),
@@ -1190,6 +1263,7 @@ function stepRewindBack() {
   state.river.bankScrollX = snap.river.bankScrollX;
   state.river.waterScrollX = snap.river.waterScrollX;
   state.river.coveX = snap.river.coveX;
+  state.river.bridgeEntered = Boolean(snap.river.bridgeEntered);
   state.river.seamCattailSpawned = snap.river.seamCattailSpawned;
   state.river.cattailSpawnCd = snap.river.cattailSpawnCd;
   restoreObjPool(state.river.cattails, snap.river.cattails);
@@ -1213,6 +1287,9 @@ function stepRewindBack() {
   restoreObjPool(boatWakePool, snap.boatWakePool);
   wakePoolIdx = snap.wakePoolIdx;
   Object.assign(testStats, snap.testStats);
+  btnSpecial.classList.remove('is-pressed');
+  btnFire.classList.remove('is-pressed');
+  btnDash.classList.remove('is-pressed');
   syncUI();
   updateHUD();
   syncDevUI();
@@ -1530,6 +1607,7 @@ function createRiverState() {
     bankScrollX: 0,
     waterScrollX: 0,
     coveX: W,
+    bridgeEntered: false,
     seamCattailSpawned: false,
     cattailSpawnCd: 1.8,
     cattails: Array.from({ length: 3 }, () => ({
@@ -1610,7 +1688,7 @@ function createAmbientPool() {
       x: Math.random() * (W + 300) - 100,
       laneT: 0.1 + Math.random() * 0.8,
       scale: 0.7 + Math.random() * 0.5,
-      speed: 34 + Math.random() * 26,
+      speed: OBSTACLE_CFG.speed,
       phase: Math.random() * Math.PI * 2,
       alpha: 0.26 + Math.random() * 0.16,
       flip: Math.random() < 0.5
@@ -1658,8 +1736,7 @@ function emitBoatWake(x, y, boost = false) {
 
 function getVisualRiverTopY(x) {
   const coveX = state.river ? state.river.coveX : 0;
-  if (x < coveX) return RIVER_SCROLL_SHORE_Y;
-  return getRiverTopY(x - coveX);
+  return getVisualShoreContourY(x, coveX);
 }
 
 function getVisualRiverBottomY(x) {
@@ -1682,6 +1759,12 @@ const TOUCH_BOTTOM_CLEARANCE = Math.round(H * 0.035); // ~19 px at H=540 to keep
 
 function getEnemyMaxY(x) {
   return getRiverBottomY(x) - (24 + TOUCH_BOTTOM_CLEARANCE);
+}
+
+function getPickupMinY(x) {
+  const coveX = state.river ? state.river.coveX : 0;
+  const shoreY = getVisualShoreContourY(x, coveX);
+  return Math.max(getRiverTopY(x) + 28, shoreY + PICKUP_CFG.r + 12);
 }
 
 const isCoarsePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)').matches : false;
@@ -2034,7 +2117,9 @@ function syncDevUI() {
 
   devPanel.classList.toggle('hidden', !dev.enabled);
   devToolbar.classList.toggle('hidden', !dev.panelOpen);
-  document.getElementById('demoFrame')?.classList.toggle('has-dev-panel', dev.enabled && dev.panelOpen);
+  const demoFrame = document.getElementById('demoFrame');
+  demoFrame?.classList.toggle('has-dev-panel', dev.enabled && dev.panelOpen);
+  demoFrame?.classList.toggle('is-frozen', dev.enabled && dev.frozen);
 
   btnDevGod.classList.toggle('is-active-warn', dev.god);
   btnDevFreeze.classList.toggle('is-active-warn', dev.frozen);
@@ -2129,6 +2214,7 @@ function devJumpToTeaser() {
     startTeaser(1);
   }
   state.river.coveX = W;
+  state.river.bridgeEntered = false;
   state.river.seamCattailSpawned = false;
   state.river.waterScrollX = (state.approach.progress * 3200) % WATER_TILE_W;
   state.river.bankScrollX = (state.approach.progress * 3200 * BANK_PARALLAX) % BANK_TILE_W;
@@ -2909,32 +2995,18 @@ function isNearBossRockZone(y) {
 }
 
 function spawnObstacle(requireSafeCorridor = false) {
-  const inBoss = state.mode === 'boss' && state.boss && state.boss.active;
-  let type = inBoss ? (Math.random() < 0.35 ? 'rock' : 'log') : (Math.random() < 0.52 ? 'log' : 'rock');
-  let cfg = OBSTACLE_CFG[type];
+  const inBoss = state.mode === 'boss';
+  const inCoveApproach = state.mode === 'approach' && state.approach.progress >= COVE_NO_ROCK_PROGRESS;
+  const allowRock = !inBoss && !inCoveApproach;
+  const type = allowRock
+    ? (Math.random() < 0.52 ? 'log' : 'rock')
+    : BOSS_OBSTACLE_TYPES[Math.floor(Math.random() * BOSS_OBSTACLE_TYPES.length)];
+  const cfg = OBSTACLE_CFG[type];
   const topY = getRiverTopY(W - 40) + 32;
   const botY = getRiverBottomY(W - 40) - 32;
-  let sy = null;
-
-  if (requireSafeCorridor) {
-    sy = findSafeObstacleY(cfg.r, W - 40);
-  } else if (inBoss && type === 'rock') {
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const cy = topY + Math.random() * Math.max(40, botY - topY);
-      if (!isNearBossRockZone(cy)) {
-        sy = cy;
-        break;
-      }
-    }
-    if (sy === null) {
-      // Fall back to a destructible log outside the boss emergence band or skip
-      type = 'log';
-      cfg = OBSTACLE_CFG.log;
-      sy = findSafeObstacleY(cfg.r, W - 40);
-    }
-  } else {
-    sy = topY + Math.random() * Math.max(40, botY - topY);
-  }
+  const sy = requireSafeCorridor
+    ? findSafeObstacleY(cfg.r, W - 40)
+    : topY + Math.random() * Math.max(40, botY - topY);
 
   if (sy === null) return false;
   state.obstacles.push({
@@ -2946,13 +3018,13 @@ function spawnObstacle(requireSafeCorridor = false) {
     hp: cfg.hp,
     score: cfg.score,
     destructible: cfg.destructible,
-    bob: Math.random() * 6
+    bob: type === 'log' ? Math.random() * 6 : 0
   });
   return true;
 }
 
 function findSafePickupSpawnPos(force = false) {
-  const topY = getRiverTopY(W - 40) + 38;
+  const topY = Math.max(getRiverTopY(W - 40) + 38, getPickupMinY(W - 40));
   const botY = getRiverBottomY(W - 40) - (34 + TOUCH_BOTTOM_CLEARANCE);
   const minPickupDist = 86;
 
@@ -3533,19 +3605,28 @@ function updateWaterFlow(dt) {
   if (state.mode === 'approach') {
     const p = state.approach.progress;
     let deltaCove = 0;
-    if (p < 0.9) {
+    if (p < COVE_BRIDGE_START) {
       river.coveX = W;
+      river.bridgeEntered = false;
       river.waterScrollX = (river.waterScrollX + waterDx) % WATER_TILE_W;
-      river.bankScrollX = (river.bankScrollX + waterDx * BANK_PARALLAX) % BANK_TILE_W;
+      let bankMult = BANK_PARALLAX;
+      if (p >= 0.78) {
+        const bt = Math.max(0, Math.min(1, (p - 0.78) / (COVE_BRIDGE_START - 0.78)));
+        const bs = bt * bt * (3 - 2 * bt);
+        bankMult = BANK_PARALLAX + (1.0 - BANK_PARALLAX) * bs;
+      }
+      river.bankScrollX = (river.bankScrollX + waterDx * bankMult) % BANK_TILE_W;
     } else {
-      const prevCoveX = river.coveX;
-      const coveFrac = Math.max(0, Math.min(1, (p - 0.9) / 0.1));
-      const coveEase = 1 - Math.pow(1 - coveFrac, 1.35);
-      river.coveX = W * (1 - coveEase);
+      const totalTravel = W + COVE_BRIDGE_ADVANCE;
+      const prevCoveX = !river.bridgeEntered ? totalTravel : river.coveX;
+      river.bridgeEntered = true;
+      const coveFrac = Math.max(0, Math.min(1, (p - COVE_BRIDGE_START) / (COVE_SETTLE_END - COVE_BRIDGE_START)));
+      const coveEase = 1 - Math.pow(1 - coveFrac, 1.4);
+      river.coveX = coveFrac >= 1 ? 0 : totalTravel * (1 - coveEase);
       deltaCove = Math.max(0, prevCoveX - river.coveX);
       river.waterScrollX = (river.waterScrollX + deltaCove) % WATER_TILE_W;
       river.bankScrollX = (river.bankScrollX + deltaCove) % BANK_TILE_W;
-      if (!river.seamCattailSpawned) {
+      if (!river.seamCattailSpawned && river.coveX < W) {
         river.seamCattailSpawned = true;
         spawnCattail(river.coveX + 16, true);
       }
@@ -3579,7 +3660,8 @@ function updateWaterFlow(dt) {
 
   if (river.ambient) {
     for (const a of river.ambient) {
-      a.x -= a.speed * mult * dt;
+      const aStep = a.type === 'envLilypadSmall' ? a.speed * mult : a.speed;
+      a.x -= aStep * dt;
       if (a.x < -170) {
         if (a.type === 'envLilypadSmall') {
           placeAmbientLily(a, river.ambient, W + 120, W + 420);
@@ -4716,8 +4798,9 @@ function updateObstacles(dt) {
   const b = state.boat;
   for (let i = state.obstacles.length - 1; i >= 0; i--) {
     const o = state.obstacles[i];
-    o.x -= OBSTACLE_CFG.speed * dt;
-    o.bob += dt * 3.2;
+    const speedMult = state.mode === 'boss' && o.type === 'log' ? BOSS_LOG_SPEED_MULT : 1;
+    o.x -= OBSTACLE_CFG.speed * speedMult * dt;
+    if (o.type === 'log') o.bob += dt * 3.2;
     o.y = Math.max(getRiverTopY(o.x) + 16, Math.min(getRiverBottomY(o.x) - 18, o.y));
 
     if (Math.hypot(o.x - b.x, o.y - b.y) < o.r + BOAT_CFG.hitRadiusObstacle) {
@@ -4736,7 +4819,7 @@ function updatePickups(dt) {
     const p = state.pickups[i];
     p.x -= PICKUP_CFG.speed * dt;
     p.bob += dt * 4.4;
-    p.y = Math.max(getRiverTopY(p.x) + 22, Math.min(getRiverBottomY(p.x) - (24 + TOUCH_BOTTOM_CLEARANCE), p.y));
+    p.y = Math.max(getPickupMinY(p.x), Math.min(getRiverBottomY(p.x) - (24 + TOUCH_BOTTOM_CLEARANCE), p.y));
 
     if (Math.hypot(p.x - b.x, p.y - b.y) < p.r + BOAT_CFG.pickupRadius) {
       if (p.type === 'heal') {
@@ -5219,42 +5302,34 @@ function getCoveWaterAtten(x, y) {
   return atten;
 }
 
-// Clips water streaks, sheen, debris, and algae strictly to open water (never over bg_river's left mossy boulder or bank)
+// Clips water streaks, sheen, debris, and algae strictly to open water (never over bridge bank, bg_river boulder, or bank)
 function clipToVisualWater(coveX) {
   ctx.beginPath();
+  ctx.moveTo(0, getVisualShoreContourY(0, coveX));
   if (coveX > 0) {
-    ctx.moveTo(0, RIVER_SCROLL_SHORE_Y);
-    ctx.lineTo(Math.min(W, coveX), RIVER_SCROLL_SHORE_Y);
+    const bridgeLeftX = coveX - COVE_BRIDGE_ADVANCE;
+    const bridgeLimit = Math.min(W, coveX);
+    for (let i = 0; i < BRIDGE_SHORE_CONTOUR.length; i++) {
+      const px = bridgeLeftX + BRIDGE_SHORE_CONTOUR[i][0];
+      if (px > 0 && px < bridgeLimit) {
+        ctx.lineTo(px, BRIDGE_SHORE_CONTOUR[i][1]);
+      }
+    }
+    if (coveX < W) {
+      ctx.lineTo(coveX, getVisualShoreContourY(coveX - 0.01, coveX));
+      ctx.lineTo(coveX, COVE_SHORE_CONTOUR[0][1]);
+    }
   }
   if (coveX < W) {
     const startX = Math.max(0, coveX);
-    const contour = [
-      [0, 302],
-      [64, 301],
-      [92, 286],
-      [116, 256],
-      [150, 236],
-      [245, 212],
-      [403, 192],
-      [W, getRiverTopY(W)]
-    ];
-    if (coveX <= 0) {
-      ctx.moveTo(contour[0][0], contour[0][1]);
-    } else {
-      ctx.lineTo(startX, contour[0][1]);
-    }
-    for (let i = 1; i < contour.length; i++) {
-      const px = coveX + contour[i][0];
-      if (px > W + 4) {
-        ctx.lineTo(W, getRiverTopY(Math.max(0, W - coveX)));
-        break;
+    for (let i = 1; i < COVE_SHORE_CONTOUR.length; i++) {
+      const px = coveX + COVE_SHORE_CONTOUR[i][0];
+      if (px > startX && px < W) {
+        ctx.lineTo(px, COVE_SHORE_CONTOUR[i][1]);
       }
-      ctx.lineTo(px, contour[i][1]);
-    }
-    if (coveX + contour[contour.length - 1][0] <= W) {
-      ctx.lineTo(W, contour[contour.length - 1][1]);
     }
   }
+  ctx.lineTo(W, getVisualShoreContourY(W, coveX));
   ctx.lineTo(W, H);
   ctx.lineTo(0, H);
   ctx.closePath();
@@ -5314,11 +5389,14 @@ function drawRiverDebris() {
 function drawBackground() {
   const river = state.river;
   const coveX = river ? river.coveX : 0;
+  const hasBridge = isImgReady('bgCoveTransition');
+  const bridgeLeftX = coveX - COVE_BRIDGE_ADVANCE;
+  const scrollClipRight = Math.min(W, hasBridge ? bridgeLeftX + COVE_BRIDGE_LEFT_FEATHER : coveX + COVE_SEAM_W);
 
-  if (coveX > 0) {
+  if (coveX > 0.5 && scrollClipRight > 0) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, 0, Math.min(W, coveX + COVE_SEAM_W), H);
+    ctx.rect(0, 0, scrollClipRight, H);
     ctx.clip();
 
     if (isImgReady('bgWaterScroll')) {
@@ -5345,6 +5423,21 @@ function drawBackground() {
     ctx.restore();
   }
 
+  // Transition bridge locked to bg_river.jpg at 1.0x speed
+  if (hasBridge && coveX > 0.5 && bridgeLeftX < W) {
+    const bImg = assets.bgCoveTransition;
+    if (riverCache.coveBridgeLeftEdge) {
+      const solidCut = COVE_BRIDGE_LEFT_FEATHER - 2;
+      const srcCut = Math.floor(bImg.naturalWidth * (solidCut / COVE_BRIDGE_W));
+      const dstX = bridgeLeftX + solidCut;
+      const dstW = COVE_BRIDGE_W - solidCut;
+      ctx.drawImage(bImg, srcCut, 0, bImg.naturalWidth - srcCut, bImg.naturalHeight, dstX, 0, dstW, H);
+      ctx.drawImage(riverCache.coveBridgeLeftEdge, bridgeLeftX, 0, COVE_BRIDGE_LEFT_FEATHER, H);
+    } else {
+      ctx.drawImage(bImg, bridgeLeftX, 0, COVE_BRIDGE_W, H);
+    }
+  }
+
   if (coveX < W && isImgReady('bgRiver')) {
     if (coveX <= 0.5) {
       ctx.drawImage(assets.bgRiver, 0, 0, W, H);
@@ -5367,8 +5460,8 @@ function drawBackground() {
         );
       }
       // As coveX -> 0, settle the left seam continuously into solid bgRiver so 99% -> 100% never pops
-      if (coveX < 72) {
-        const settleAlpha = 1 - coveX / 72;
+      if (coveX < 84) {
+        const settleAlpha = 1 - coveX / 84;
         const seamSrcW = Math.ceil(img.naturalWidth * (COVE_SEAM_W / W));
         ctx.save();
         ctx.globalAlpha = settleAlpha;
@@ -5376,20 +5469,6 @@ function drawBackground() {
         ctx.restore();
       }
       ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
-
-      // Soft upper riverbank haze strictly above the left mossy boulder (fades to 0 as coveX -> 0)
-      // (Removed temporary fgCattails ghost cluster that previously sat at coveX+12, y=266 and vanished at 100%)
-      const hazeFade = Math.min(1, coveX / 72);
-      if (hazeFade > 0.01) {
-        ctx.save();
-        const mistG = ctx.createLinearGradient(coveX - 24, 0, coveX + 72, 0);
-        mistG.addColorStop(0, 'rgba(38, 72, 62, 0)');
-        mistG.addColorStop(0.38, `rgba(38, 72, 62, ${(0.22 * hazeFade).toFixed(3)})`);
-        mistG.addColorStop(1, 'rgba(38, 72, 62, 0)');
-        ctx.fillStyle = mistG;
-        ctx.fillRect(coveX - 24, 0, 96, 226);
-        ctx.restore();
-      }
     } else {
       ctx.drawImage(assets.bgRiver, coveX, 0, W, H);
     }
@@ -6619,7 +6698,27 @@ function render() {
   }
 
   // Soft water-surface contact shadows (aerial boss keeps shadow pinned on surface)
-  for (const o of state.obstacles) drawShadow(o.x, o.y + 18, o.r * 1.55, 10, 0.24);
+  for (const o of state.obstacles) {
+    if (o.type === 'rock') {
+      drawShadow(o.x + 5, o.y + 18, o.r * 1.72, 11, 0.28);
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let k = 0; k < 2; k++) {
+        const shift = (state.time * 48 + k * 19) % 30;
+        const sx = o.x + o.r * 0.92 + shift * 0.45;
+        const sy = o.y + 12 + (k === 0 ? -4 : 5);
+        ctx.strokeStyle = `rgba(224, 247, 255, ${(0.24 - k * 0.06).toFixed(2)})`;
+        ctx.lineWidth = k === 0 ? 1.8 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 16 + k * 8, sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      drawShadow(o.x, o.y + 18, o.r * 1.55, 10, 0.24);
+    }
+  }
   for (const p of state.pickups) drawShadow(p.x, p.y + 16, 21, 8, 0.2);
   for (const e of state.enemies) if (e.type !== 'torpedo' || e.warnT <= 0) drawShadow(e.x, e.y + 16, e.r * 1.3, 8, 0.2);
   drawShadow(state.boat.x, state.boat.y + 30, 62, 16, 0.28);
@@ -6645,13 +6744,13 @@ function render() {
       fn: () => {
         const isLog = o.type === 'log';
         const key = isLog ? 'obstacleLog' : 'obstacleRock';
-        drawWaterClippedSprite(key, o.x, o.y + (isLog ? Math.sin(o.bob) * 2.5 : 0), o.drawW, {
+        drawWaterClippedSprite(key, o.x, isLog ? o.y + Math.sin(o.bob) * 2.5 : o.y, o.drawW, {
           submerge: isLog ? 0.38 : 0.42,
           tintAlpha: 0.6,
           submergedAlpha: 0.78,
-          rippleAmp: 1.8,
+          rippleAmp: isLog ? 1.8 : 1.1,
           collar: true,
-          collarWake: 1.05,
+          collarWake: isLog ? 1.05 : 0.85,
           collarHalfW: o.drawW * 0.42
         });
       }
@@ -7024,6 +7123,7 @@ function loop(ts) {
         dev.stepQueue -= 1;
         if (isGameplayMode()) captureRewindSnapshot();
         stepSimulation(1 / 60);
+        updateHUD();
         syncDevUI();
       }
     } else {

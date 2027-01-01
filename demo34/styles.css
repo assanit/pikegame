@@ -1498,3 +1498,11 @@ canvas {
     margin-top: -14px;
   }
 }
+
+.demo-frame.is-frozen .special-hud-fill,
+.demo-frame.is-frozen .approach-fill,
+.demo-frame.is-frozen .approach-boat-mark,
+.demo-frame.is-frozen .boss-hp-fill {
+  transition: none !important;
+}
+
