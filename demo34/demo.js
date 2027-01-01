@@ -6,7 +6,7 @@ const W = 960;
 const H = 540;
 const MAX_DPR = 2;
 const MAX_DT = 0.05;
-const GAME_VERSION = 'v1.0.0';
+const GAME_VERSION = 'v1.0.1';
 const GAME_BUILD_DATE = '2027-01-01';
 const RIVER_SCROLL_BOTTOM_Y = 510;
 let riverBoundsReady = false;
@@ -684,8 +684,12 @@ function makeFeatheredBridgeLeftCanvas(img) {
 function loadAssets() {
   for (const [key, src] of Object.entries(ASSET_PATHS)) {
     const img = new Image();
-    img.decoding = 'async';
+    img.decoding = 'sync';
+    let retried = false;
     img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {});
+      }
       if (key.startsWith('boat')) {
         silhouetteCache[key + 'Armor'] = makeSilhouetteCanvas(img, '#22d3ee', 8);
       } else if (key === 'bgBankScroll') {
@@ -698,6 +702,12 @@ function loadAssets() {
         silhouetteCache[key + 'Flash'] = makeSilhouetteCanvas(img, '#ffffff', 0);
       }
     };
+    img.onerror = () => {
+      if (!retried) {
+        retried = true;
+        img.src = `${src}?r=1`;
+      }
+    };
     img.src = src;
     assets[key] = img;
   }
@@ -706,6 +716,15 @@ function loadAssets() {
 function isImgReady(key) {
   const im = assets[key];
   return Boolean(im && im.complete && im.naturalWidth > 0);
+}
+
+function resolveRockSpriteKey(preferredKey) {
+  if (preferredKey && isImgReady(preferredKey)) return preferredKey;
+  for (let i = 0; i < ROCK_VARIANTS.length; i++) {
+    const k = ROCK_VARIANTS[i].spriteKey;
+    if (isImgReady(k)) return k;
+  }
+  return 'obstacleRock';
 }
 
 // =========================================================================
@@ -5072,6 +5091,7 @@ function drawWaterClippedSprite(
   const aspect = img.naturalHeight / img.naturalWidth;
   const w = drawW * scale * align.drawScale;
   const h = w * aspect;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
 
   // Offset sprite geometric center so the anchor point sits at (cx, cy)
   const drawCenterX = cx + (0.5 - align.anchorX) * w;
@@ -5088,6 +5108,10 @@ function drawWaterClippedSprite(
 
   // 1. Compose sprite (optional armor outline, procedural undulation, hit flash) onto scratchMain
   const sctx = scratchMainCtx;
+  sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.globalCompositeOperation = 'source-over';
+  sctx.globalAlpha = 1;
+  sctx.shadowBlur = 0;
   sctx.clearRect(0, 0, scratchMain.width, scratchMain.height);
   sctx.save();
   sctx.translate(bw / 2, bh / 2);
@@ -5110,7 +5134,7 @@ function drawWaterClippedSprite(
     const headLock = undulate.headLock !== undefined ? undulate.headLock : 0.35;
     const headSrcW = img.naturalWidth * headLock;
     const headDstW = w * headLock;
-    sctx.drawImage(img, 0, 0, headSrcW + 0.9, img.naturalHeight, -w / 2, -h / 2, headDstW + 0.9, h);
+    sctx.drawImage(img, 0, 0, Math.min(img.naturalWidth, headSrcW + 0.9), img.naturalHeight, -w / 2, -h / 2, headDstW + 0.9, h);
 
     const tailSlices = Math.max(24, Math.min(36, undulate.slices || 28));
     const tailSrcSpan = img.naturalWidth - headSrcW;
@@ -5187,6 +5211,9 @@ function drawWaterClippedSprite(
   // 3. Lower submerged half: river teal-green tint + narrow horizontal ripple strips
   if (localWaterY < bh - 1) {
     const subCtx = scratchSubCtx;
+    subCtx.setTransform(1, 0, 0, 1, 0, 0);
+    subCtx.globalCompositeOperation = 'source-over';
+    subCtx.globalAlpha = 1;
     subCtx.clearRect(0, 0, scratchSub.width, scratchSub.height);
     subCtx.drawImage(scratchMain, 0, 0, bw, bh, 0, 0, bw, bh);
     subCtx.save();
@@ -5202,6 +5229,7 @@ function drawWaterClippedSprite(
     const step = Math.max(2, Math.min(4, rippleStep));
     const subSpan = Math.max(1, bh - localWaterY);
     ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha * submergedAlpha;
     for (let sy = Math.floor(localWaterY); sy < bh; sy += step) {
       const sh = Math.min(step, bh - sy);
@@ -5215,6 +5243,7 @@ function drawWaterClippedSprite(
   // 4. Upper above-water half: crisp untinted sprite clipped above wavy waterline
   if (localWaterY > 1) {
     ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.moveTo(leftX - 8, topY - 8);
@@ -5610,28 +5639,23 @@ function drawBackground() {
         ctx.restore();
       }
       ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
-      // Soft shoreline contact shadow & dark bank tuft gliding off-screen with coveX (hides boulder/water vertical cut)
+      // Ultra-subtle bank-aligned grass strokes strictly at x >= coveX (no detached shadow protruding into water)
       const edgeFade = Math.min(1, coveX / 28);
       if (edgeFade > 0.02) {
         ctx.save();
         ctx.globalAlpha = edgeFade;
-        ctx.fillStyle = 'rgba(18, 42, 34, 0.38)';
-        ctx.beginPath();
-        ctx.ellipse(coveX - 2, 298, 16, 7, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(26, 48, 32, 0.62)';
+        ctx.strokeStyle = 'rgba(26, 48, 32, 0.42)';
         ctx.lineCap = 'round';
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.2;
         const blades = [
-          [-3, 254, -7, 224],
-          [0, 260, -2, 212],
-          [4, 258, 7, 206],
-          [7, 248, 11, 218]
+          [1, 250, 4, 222],
+          [4, 254, 8, 214],
+          [7, 248, 12, 222]
         ];
         for (const [x0, y0, x1, y1] of blades) {
           ctx.beginPath();
           ctx.moveTo(coveX + x0, y0);
-          ctx.quadraticCurveTo(coveX + (x0 + x1) * 0.5, (y0 + y1) * 0.5 - 4, coveX + x1, y1);
+          ctx.quadraticCurveTo(coveX + (x0 + x1) * 0.5, (y0 + y1) * 0.5 - 3, coveX + x1, y1);
           ctx.stroke();
         }
         ctx.restore();
@@ -6481,51 +6505,57 @@ function drawTailWaves() {
       const bh = Math.min(720, Math.ceil(Math.max(tw.height + 104, crestH + 104)));
       ensureScratchSize(bw + 4, bh + 4);
       const sctx = scratchMainCtx;
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.globalCompositeOperation = 'source-over';
+      sctx.globalAlpha = 1;
+      sctx.shadowBlur = 0;
       sctx.clearRect(0, 0, bw + 4, bh + 4);
       sctx.save();
-      sctx.translate(bw * 0.5, bh * 0.5);
+      try {
+        sctx.translate(bw * 0.5, bh * 0.5);
 
-      for (let i = 0; i < crestCount; i++) {
-        const f = crestCount === 1 ? 0.5 : i / (crestCount - 1);
-        const cy = -spanY * 0.5 + spanY * f + Math.sin(state.time * freq + i * 2.1) * bobAmp;
-        const staggerX = -Math.sin(f * Math.PI) * 14 + (i % 2 === 0 ? -3 : 4);
-        const pulseScale = 1 + Math.sin(state.time * 10 + i * 1.7) * 0.03;
-        const dw = crestW * pulseScale;
-        const dh = crestH * pulseScale;
-        const rot = -0.24 + (f - 0.5) * 0.16 + Math.sin(state.time * 7 + i * 1.9) * 0.035;
-        const flipY = i === crestCount - 1 || i % 2 === 1;
-        sctx.save();
-        sctx.translate(-halfW + crestW * 0.38 + staggerX, cy);
-        sctx.rotate(rot);
-        if (flipY) sctx.scale(1, -1);
-        sctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+        for (let i = 0; i < crestCount; i++) {
+          const f = crestCount === 1 ? 0.5 : i / (crestCount - 1);
+          const cy = -spanY * 0.5 + spanY * f + Math.sin(state.time * freq + i * 2.1) * bobAmp;
+          const staggerX = -Math.sin(f * Math.PI) * 14 + (i % 2 === 0 ? -3 : 4);
+          const pulseScale = 1 + Math.sin(state.time * 10 + i * 1.7) * 0.03;
+          const dw = crestW * pulseScale;
+          const dh = crestH * pulseScale;
+          const rot = -0.24 + (f - 0.5) * 0.16 + Math.sin(state.time * 7 + i * 1.9) * 0.035;
+          const flipY = i === crestCount - 1 || i % 2 === 1;
+          sctx.save();
+          sctx.translate(-halfW + crestW * 0.38 + staggerX, cy);
+          sctx.rotate(rot);
+          if (flipY) sctx.scale(1, -1);
+          sctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+          sctx.restore();
+        }
+
+        // Soft horizontal & vertical feather masks dissolve hard side/top edges
+        sctx.globalCompositeOperation = 'destination-in';
+        const hMask = sctx.createLinearGradient(-halfW - 36, 0, halfW + 52, 0);
+        hMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+        hMask.addColorStop(0.26, 'rgba(255,255,255,0.92)');
+        hMask.addColorStop(0.38, 'rgba(255,255,255,1)');
+        hMask.addColorStop(0.58, 'rgba(255,255,255,0.88)');
+        hMask.addColorStop(0.8, 'rgba(255,255,255,0.28)');
+        hMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+        sctx.fillStyle = hMask;
+        sctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
+
+        const vMask = sctx.createLinearGradient(0, -halfH - 28, 0, halfH + 28);
+        vMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+        vMask.addColorStop(0.24, 'rgba(255,255,255,0.95)');
+        vMask.addColorStop(0.34, 'rgba(255,255,255,1)');
+        vMask.addColorStop(0.66, 'rgba(255,255,255,1)');
+        vMask.addColorStop(0.76, 'rgba(255,255,255,0.95)');
+        vMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+        sctx.fillStyle = vMask;
+        sctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
+      } finally {
+        sctx.globalCompositeOperation = 'source-over';
         sctx.restore();
       }
-
-      // Soft horizontal & vertical feather masks dissolve hard side/top edges
-      sctx.globalCompositeOperation = 'destination-in';
-      const hMask = sctx.createLinearGradient(-halfW - 36, 0, halfW + 52, 0);
-      hMask.addColorStop(0.0, 'rgba(255,255,255,0)');
-      hMask.addColorStop(0.26, 'rgba(255,255,255,0.92)');
-      hMask.addColorStop(0.38, 'rgba(255,255,255,1)');
-      hMask.addColorStop(0.58, 'rgba(255,255,255,0.88)');
-      hMask.addColorStop(0.8, 'rgba(255,255,255,0.28)');
-      hMask.addColorStop(1.0, 'rgba(255,255,255,0)');
-      sctx.fillStyle = hMask;
-      sctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
-
-      const vMask = sctx.createLinearGradient(0, -halfH - 28, 0, halfH + 28);
-      vMask.addColorStop(0.0, 'rgba(255,255,255,0)');
-      vMask.addColorStop(0.24, 'rgba(255,255,255,0.95)');
-      vMask.addColorStop(0.34, 'rgba(255,255,255,1)');
-      vMask.addColorStop(0.66, 'rgba(255,255,255,1)');
-      vMask.addColorStop(0.76, 'rgba(255,255,255,0.95)');
-      vMask.addColorStop(1.0, 'rgba(255,255,255,0)');
-      sctx.fillStyle = vMask;
-      sctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
-
-      sctx.globalCompositeOperation = 'source-over';
-      sctx.restore();
 
       ctx.save();
       ctx.globalAlpha = waveAlpha;
@@ -6929,8 +6959,9 @@ function render() {
       order: 0,
       fn: () => {
         const isLog = o.type === 'log';
-        const key = isLog ? 'obstacleLog' : (o.spriteKey && isImgReady(o.spriteKey) ? o.spriteKey : 'obstacleRock');
-        drawWaterClippedSprite(key, o.x, isLog ? o.y + Math.sin(o.bob) * 2.5 : o.y, o.drawW, {
+        const oy = isLog ? o.y + Math.sin(o.bob) * 2.5 : o.y;
+        const key = isLog ? 'obstacleLog' : resolveRockSpriteKey(o.spriteKey);
+        const drew = drawWaterClippedSprite(key, o.x, oy, o.drawW, {
           submerge: typeof o.submerge === 'number' ? o.submerge : (isLog ? 0.38 : 0.42),
           tintAlpha: 0.6,
           submergedAlpha: 0.78,
@@ -6941,6 +6972,39 @@ function render() {
           collarWidthScale: isLog ? 1.0 : 0.65,
           collarHalfW: o.drawW * (o.collarHalfWScale || 0.42)
         });
+        if (!drew) {
+          ctx.save();
+          ctx.translate(o.x, oy);
+          if (isLog) {
+            ctx.fillStyle = '#784824';
+            ctx.strokeStyle = '#3b210e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(-o.drawW * 0.46, -12, o.drawW * 0.92, 24, 11);
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = '#6f746f';
+            ctx.strokeStyle = '#2d332d';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-o.r * 1.35, o.r * 0.55);
+            ctx.lineTo(-o.r * 1.05, -o.r * 0.45);
+            ctx.lineTo(-o.r * 0.25, -o.r * 0.92);
+            ctx.lineTo(o.r * 0.75, -o.r * 0.65);
+            ctx.lineTo(o.r * 1.32, o.r * 0.35);
+            ctx.lineTo(o.r * 0.85, o.r * 0.72);
+            ctx.lineTo(-o.r * 0.95, o.r * 0.75);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(116, 152, 72, 0.72)';
+            ctx.beginPath();
+            ctx.ellipse(-o.r * 0.1, -o.r * 0.48, o.r * 0.68, o.r * 0.26, -0.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
       }
     });
   }

@@ -215,6 +215,47 @@ async function run() {
         `expected=${expectedAssets.length}, loaded=${initSnap.assetsLoaded.loaded}/${initSnap.assetsLoaded.total}, missing=${missingAssets.join(',') || 'none'}`
       );
 
+      const rockCheck = await page.evaluate(async () => {
+        const urls = [
+          './assets/obstacle_rock.png',
+          './assets/obstacle_rock_2.webp',
+          './assets/obstacle_rock_3.webp',
+          './assets/obstacle_rock_4.webp'
+        ];
+        const c = document.createElement('canvas');
+        c.width = 16;
+        c.height = 16;
+        const g = c.getContext('2d');
+        const details = [];
+        let allOk = true;
+        for (const url of urls) {
+          const im = new Image();
+          im.decoding = 'sync';
+          await new Promise((res) => {
+            im.onload = res;
+            im.onerror = res;
+            im.src = url;
+          });
+          if (typeof im.decode === 'function') {
+            try { await im.decode(); } catch {}
+          }
+          g.clearRect(0, 0, 16, 16);
+          let nonZeroAlpha = 0;
+          if (im.naturalWidth > 0 && im.naturalHeight > 0) {
+            g.drawImage(im, 0, 0, 16, 16);
+            const data = g.getImageData(0, 0, 16, 16).data;
+            for (let i = 3; i < data.length; i += 4) {
+              if (data[i] > 0) nonZeroAlpha++;
+            }
+          }
+          const ok = im.naturalWidth > 0 && im.naturalHeight > 0 && nonZeroAlpha > 0;
+          if (!ok) allOk = false;
+          details.push(`${url.split('/').pop()}:${im.naturalWidth}x${im.naturalHeight}:a=${nonZeroAlpha}`);
+        }
+        return { allOk, detail: details.join(', ') };
+      });
+      assertCheck(rockCheck.allOk, 'rock-variants-decodable', rockCheck.detail);
+
       await saveShot(page, '01-start-960x540.png');
 
       // Start Level 1
