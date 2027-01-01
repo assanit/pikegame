@@ -6,7 +6,7 @@ const W = 960;
 const H = 540;
 const MAX_DPR = 2;
 const MAX_DT = 0.05;
-const GAME_VERSION = 'v1.0.1';
+const GAME_VERSION = 'v1.0.2';
 const GAME_BUILD_DATE = '2027-01-01';
 const RIVER_SCROLL_BOTTOM_Y = 510;
 let riverBoundsReady = false;
@@ -364,9 +364,9 @@ const LEVEL1_PACE = {
 
 const ENEMY_CFG = {
   perch: { hp: 20, score: 35, r: 22, drawW: 66, speed: 150, flipX: false },
-  pike: { hp: 30, score: 50, r: 24, drawW: 104, speed: 132, flipX: false },
+  pike: { hp: 30, score: 50, r: 24, drawW: 104, speed: 156, flipX: false },
   spitter: { hp: 40, score: 75, r: 26, drawW: 78, speed: 96, fireCd: 2.25, spitSpeed: 265, flipX: false },
-  torpedo: { hp: 20, score: 65, r: 22, drawW: 112, speed: 345, warnT: 0.72, flipX: false }
+  torpedo: { hp: 20, score: 65, r: 22, drawW: 112, speed: 450, warnT: 0.72, flipX: false }
 };
 
 const OBSTACLE_CFG = {
@@ -526,8 +526,9 @@ const COVE_SETTLE_END = 0.965;
 const BRIDGE_SHORE_CONTOUR = [
   [440, RIVER_SCROLL_SHORE_Y],
   [480, 224],
-  [540, 238],
-  [COVE_BRIDGE_ADVANCE, 244]
+  [536, 238],
+  [556, 268],
+  [COVE_BRIDGE_ADVANCE, 296]
 ];
 const COVE_SHORE_CONTOUR = [
   [0, 302],
@@ -626,33 +627,56 @@ function makeFeatheredCoveEdgeCanvas(img) {
   const g = c.getContext('2d');
   g.drawImage(img, 0, 0, edgeW, natH, 0, 0, edgeW, natH);
 
-  // Row-aware seam matching bg_river.jpg left contour (mossy gray boulder sits at x=0..108, y=228..300):
-  // dissolve canopy before transition oak trunk (x=615), keep boulder rim crisp without ghosting over water, and full cosine blend on open water
-  const bankFadeW = Math.max(12, Math.round(edgeW * 0.24));
-  const rockFadeW = Math.max(4, Math.round(edgeW * 0.045));
-  const waterFadeW = edgeW;
+  const smoothstep01 = (v) => {
+    const t = Math.max(0, Math.min(1, v));
+    return t * t * (3 - 2 * t);
+  };
+  const cornerPeakEnd = Math.sin(0.85 * Math.PI);
   const imgData = g.getImageData(0, 0, edgeW, natH);
   const data = imgData.data;
 
+  // Organic wavy left contour (no straight vertical cut or 90-deg boulder corner over open water)
   for (let y = 0; y < natH; y++) {
     const yn = y / natH;
+    const wobble =
+      (Math.sin(yn * 34.0 + 0.7) * 0.027 + Math.sin(yn * 71.0 + 2.1) * 0.013) * edgeW;
+    let startX;
     let fadeW;
-    if (yn <= 0.42) {
-      fadeW = bankFadeW;
-    } else if (yn <= 0.558) {
-      fadeW = rockFadeW;
-    } else if (yn < 0.625) {
-      const t = (yn - 0.558) / 0.067;
-      const s = t * t * (3 - 2 * t);
-      fadeW = rockFadeW + (waterFadeW - rockFadeW) * s;
+    if (yn <= 0.37) {
+      startX = 0;
+      fadeW = edgeW * 0.42 + wobble * 0.6;
+    } else if (yn <= 0.50) {
+      const t = smoothstep01((yn - 0.37) / 0.13);
+      startX = edgeW * (0.033 + 0.067 * t) + wobble * 0.7;
+      fadeW = edgeW * (0.42 - 0.18 * t);
+    } else if (yn <= 0.575) {
+      const t = smoothstep01((yn - 0.50) / 0.075);
+      const cornerCurve = Math.sin(t * Math.PI * 0.85);
+      startX = edgeW * (0.1 + 0.133 * cornerCurve) + wobble * 0.6;
+      fadeW = edgeW * (0.24 + 0.38 * t);
+    } else if (yn <= 0.64) {
+      const t = smoothstep01((yn - 0.575) / 0.065);
+      startX = edgeW * (0.1 + 0.133 * cornerPeakEnd) * (1 - t) + wobble * 0.4 * (1 - t);
+      fadeW = edgeW * (0.62 + 0.38 * t);
     } else {
-      fadeW = waterFadeW;
+      startX = 0;
+      fadeW = edgeW;
     }
+
+    startX = Math.max(0, startX);
+    fadeW = Math.max(Math.round(edgeW * 0.1), Math.min(edgeW - startX, fadeW));
+    const endX = Math.min(edgeW, Math.ceil(startX + fadeW));
     const rowOff = y * edgeW * 4;
 
-    for (let x = 0; x < fadeW; x++) {
+    for (let x = 0; x < endX; x++) {
       const idx = rowOff + x * 4;
-      const a = 0.5 - 0.5 * Math.cos(Math.PI * ((x + 0.5) / fadeW));
+      let a;
+      if (x <= startX) {
+        a = 0;
+      } else {
+        const u = Math.max(0, Math.min(1, (x - startX) / fadeW));
+        a = 0.5 - 0.5 * Math.cos(Math.PI * u);
+      }
       data[idx + 3] = Math.round(data[idx + 3] * a);
     }
   }
@@ -3002,7 +3026,7 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
   let sx = xOverride !== null ? xOverride : W + 62;
   if (type === 'torpedo' && hasNoTelegraphs() && state.boat) {
     // No warning pause on normal/hard, so guarantee an honest horizontal gap from the hull
-    sx = Math.max(sx, state.boat.x + 300);
+    sx = Math.max(sx, state.boat.x + 360);
   }
   const topY = getEnemyMinY(W - 40, type);
   const botY = getEnemyMaxY(W - 40);
@@ -4545,7 +4569,7 @@ function updateEnemies(dt) {
     } else if (e.type === 'pike') {
       const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
       const spd = ENEMY_CFG.pike.speed * speedMult;
-      e.vx += (Math.min(-75 * speedMult, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.5);
+      e.vx += (Math.min(-90 * speedMult, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.5);
       e.vy += (Math.sin(toBoat) * spd * 0.65 - e.vy) * Math.min(1, dt * 2.4);
       const weaveY = Math.sin(e.phase * 1.4) * 52;
       e.x += e.vx * dt;
@@ -5439,6 +5463,7 @@ function drawCoveWaterfallsAndShoreFoam(coveX) {
 
   // Gentle shoreline foam at willow roots, left mossy rock, and bank stones
   const foamSpots = [
+    { x: coveX + 10, y: 301, rx: 40, ry: 6.5, phase: 0.9 },
     { x: coveX + 56, y: 301, rx: 46, ry: 7, phase: 0.4 },
     { x: coveX + 188, y: 232, rx: 52, ry: 7.5, phase: 1.7 },
     { x: coveX + 474, y: 166, rx: 28, ry: 5, phase: 2.8 },
@@ -5556,10 +5581,46 @@ function drawRiverDebris() {
   ctx.restore();
 }
 
+function drawCoveLeftAnchor(coveX) {
+  // Permanent cove-locked shore fern + mossy rock cluster (no white lilypad; stays tucked at left cove edge at coveX=0)
+  if (isImgReady('fgFernBush')) {
+    const fern = assets.fgFernBush;
+    const fw = 88;
+    const fh = fw * (fern.naturalHeight / fern.naturalWidth);
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+    ctx.drawImage(fern, coveX + 12 - fw * 0.5, 214 - fh * 0.5, fw, fh);
+    ctx.restore();
+  }
+  if (isImgReady('obstacleRock4')) {
+    const rock = assets.obstacleRock4;
+    const rw = 98;
+    const rh = rw * (rock.naturalHeight / rock.naturalWidth);
+    ctx.save();
+    ctx.globalAlpha = 0.98;
+    ctx.translate(coveX + 10, 278);
+    ctx.scale(-1, 1);
+    ctx.drawImage(rock, -rw * 0.5, -rh * 0.5, rw, rh);
+    ctx.restore();
+  }
+}
+
 function drawBackground() {
   const river = state.river;
   const coveX = river ? river.coveX : 0;
-  const bridgeActive = Boolean(river && river.bridgeEntered) && isImgReady('bgCoveTransition') && coveX > 0.5;
+  const postSettleFrac =
+    state.mode === 'approach' && river && river.bridgeEntered && coveX <= 0.5
+      ? Math.max(0, Math.min(1, (state.approach.progress - COVE_SETTLE_END) / 0.022))
+      : 1;
+  const postSettleBlending =
+    coveX <= 0.5 &&
+    postSettleFrac < 1 &&
+    isImgReady('bgCoveTransition') &&
+    Boolean(riverCache.coveLeftEdge);
+  const bridgeActive =
+    Boolean(river && river.bridgeEntered) &&
+    isImgReady('bgCoveTransition') &&
+    (coveX > 0.5 || postSettleBlending);
   const bridgeLeftX = bridgeActive ? coveX - COVE_BRIDGE_ADVANCE : W;
   const scrollClipRight = Math.min(W, bridgeActive ? bridgeLeftX + COVE_BRIDGE_LEFT_FEATHER : coveX + COVE_SEAM_W);
 
@@ -5609,7 +5670,7 @@ function drawBackground() {
   }
 
   if (coveX < W && isImgReady('bgRiver')) {
-    if (coveX <= 0.5) {
+    if (coveX <= 0.5 && !postSettleBlending) {
       ctx.drawImage(assets.bgRiver, 0, 0, W, H);
     } else if (riverCache.coveLeftEdge) {
       const img = assets.bgRiver;
@@ -5629,35 +5690,13 @@ function drawBackground() {
           H
         );
       }
-      // As coveX -> 0, settle the left seam continuously into solid bgRiver so 99% -> 100% never pops
-      if (coveX < 84) {
-        const settleAlpha = 1 - coveX / 84;
+      ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
+      if (postSettleBlending) {
         const seamSrcW = Math.ceil(img.naturalWidth * (COVE_SEAM_W / W));
+        const settleAlpha = postSettleFrac * postSettleFrac * (3 - 2 * postSettleFrac);
         ctx.save();
         ctx.globalAlpha = settleAlpha;
-        ctx.drawImage(img, 0, 0, seamSrcW, img.naturalHeight, coveX, 0, COVE_SEAM_W, H);
-        ctx.restore();
-      }
-      ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
-      // Ultra-subtle bank-aligned grass strokes strictly at x >= coveX (no detached shadow protruding into water)
-      const edgeFade = Math.min(1, coveX / 28);
-      if (edgeFade > 0.02) {
-        ctx.save();
-        ctx.globalAlpha = edgeFade;
-        ctx.strokeStyle = 'rgba(26, 48, 32, 0.42)';
-        ctx.lineCap = 'round';
-        ctx.lineWidth = 2.2;
-        const blades = [
-          [1, 250, 4, 222],
-          [4, 254, 8, 214],
-          [7, 248, 12, 222]
-        ];
-        for (const [x0, y0, x1, y1] of blades) {
-          ctx.beginPath();
-          ctx.moveTo(coveX + x0, y0);
-          ctx.quadraticCurveTo(coveX + (x0 + x1) * 0.5, (y0 + y1) * 0.5 - 3, coveX + x1, y1);
-          ctx.stroke();
-        }
+        ctx.drawImage(img, 0, 0, seamSrcW, img.naturalHeight, 0, 0, COVE_SEAM_W, H);
         ctx.restore();
       }
     } else {
@@ -5669,6 +5708,13 @@ function drawBackground() {
     g.addColorStop(1, '#083a49');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
+  }
+
+  const showCoveAnchor =
+    isImgReady('bgRiver') &&
+    (state.mode !== 'approach' || (Boolean(river && river.bridgeEntered) && coveX < W + 45));
+  if (showCoveAnchor) {
+    drawCoveLeftAnchor(coveX);
   }
 
   drawCoveWaterfallsAndShoreFoam(coveX);
@@ -6916,7 +6962,6 @@ function render() {
   // Soft water-surface contact shadows (aerial boss keeps shadow pinned on surface)
   for (const o of state.obstacles) {
     if (o.type === 'rock') {
-      drawShadow(o.x + 5, o.y + 18, o.r * 1.72, 11, 0.28);
       ctx.save();
       ctx.lineCap = 'round';
       for (let k = 0; k < 2; k++) {
@@ -6931,8 +6976,6 @@ function render() {
         ctx.stroke();
       }
       ctx.restore();
-    } else {
-      drawShadow(o.x, o.y + 18, o.r * 1.55, 10, 0.24);
     }
   }
   for (const p of state.pickups) drawShadow(p.x, p.y + 16, 21, 8, 0.2);
