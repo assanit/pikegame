@@ -210,8 +210,8 @@ async function run() {
       const initSnap = await page.evaluate(() => window.__PIKE_TEST__.getState());
       const missingAssets = expectedAssets.filter((p) => assetStatuses.get(p) !== 200);
       assertCheck(
-        expectedAssets.length === 50 && initSnap.assetsLoaded.total === 50 && initSnap.assetsLoaded.allLoaded && missingAssets.length === 0,
-        'all-50-assets-loaded',
+        expectedAssets.length === 53 && initSnap.assetsLoaded.total === 53 && initSnap.assetsLoaded.allLoaded && missingAssets.length === 0,
+        'all-53-assets-loaded',
         `expected=${expectedAssets.length}, loaded=${initSnap.assetsLoaded.loaded}/${initSnap.assetsLoaded.total}, missing=${missingAssets.join(',') || 'none'}`
       );
 

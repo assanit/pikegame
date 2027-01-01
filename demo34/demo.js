@@ -347,6 +347,12 @@ const OBSTACLE_CFG = {
   rock: { r: 24, drawW: 82, hp: 999, score: 0, destructible: false },
   speed: 98
 };
+const ROCK_VARIANTS = [
+  { spriteKey: 'obstacleRock', drawW: 82, r: 24, submerge: 0.42, collarHalfWScale: 0.42 },
+  { spriteKey: 'obstacleRock2', drawW: 90, r: 25, submerge: 0.45, collarHalfWScale: 0.44 },
+  { spriteKey: 'obstacleRock3', drawW: 68, r: 23, submerge: 0.40, collarHalfWScale: 0.44 },
+  { spriteKey: 'obstacleRock4', drawW: 78, r: 21, submerge: 0.40, collarHalfWScale: 0.44 }
+];
 const BOSS_OBSTACLE_TYPES = ['log'];
 const COVE_NO_ROCK_PROGRESS = 0.88;
 const BOSS_LOG_SPEED_MULT = 0.7;
@@ -411,6 +417,9 @@ const ASSET_PATHS = {
   enemyTorpedo4: './assets/enemy_torpedo_4.webp',
   obstacleLog: './assets/obstacle_log.png',
   obstacleRock: './assets/obstacle_rock.png',
+  obstacleRock2: './assets/obstacle_rock_2.webp',
+  obstacleRock3: './assets/obstacle_rock_3.webp',
+  obstacleRock4: './assets/obstacle_rock_4.webp',
   pickupHeal: './assets/pickup_heal.png',
   pickupSpecial: './assets/pickup_special.png'
 };
@@ -453,6 +462,9 @@ const SPRITE_ALIGN = {
   enemySpitterSpit: { drawScale: 1.06, anchorX: 0.5, anchorY: 0.52 },
   obstacleLog: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.5 },
   obstacleRock: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.54 },
+  obstacleRock2: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.54 },
+  obstacleRock3: { drawScale: 1.0, anchorX: 0.52, anchorY: 0.62 },
+  obstacleRock4: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.56 },
   pickupHeal: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.5 },
   pickupSpecial: { drawScale: 1.0, anchorX: 0.5, anchorY: 0.5 }
 };
@@ -1196,6 +1208,7 @@ function captureRewindSnapshot() {
     specialWasReady: state.specialWasReady,
     enemySpawnTimer: state.enemySpawnTimer,
     obstacleSpawnTimer: state.obstacleSpawnTimer,
+    lastRockKey: state.lastRockKey,
     healSpawnTimer: state.healSpawnTimer,
     specialSpawnTimer: state.specialSpawnTimer,
     boat: { ...state.boat },
@@ -1256,6 +1269,7 @@ function stepRewindBack() {
   state.specialWasReady = snap.specialWasReady;
   state.enemySpawnTimer = snap.enemySpawnTimer;
   state.obstacleSpawnTimer = snap.obstacleSpawnTimer;
+  state.lastRockKey = snap.lastRockKey || null;
   state.healSpawnTimer = snap.healSpawnTimer;
   state.specialSpawnTimer = snap.specialSpawnTimer;
   state.boat = { ...snap.boat };
@@ -1788,6 +1802,7 @@ const state = {
   specialWasReady: false,
   enemySpawnTimer: 2.2,
   obstacleSpawnTimer: 3.1,
+  lastRockKey: null,
   healSpawnTimer: 4.5,
   specialSpawnTimer: 5.5,
   boat: null,
@@ -1897,6 +1912,7 @@ function resetMatch(mode = 'approach') {
   state.specialWasReady = false;
   state.enemySpawnTimer = mode === 'approach' ? 1.4 : 2.0;
   state.obstacleSpawnTimer = mode === 'approach' ? 2.4 : 3.2;
+  state.lastRockKey = null;
   state.healSpawnTimer = 5.4;
   state.specialSpawnTimer = 6.0;
   state.river = createRiverState();
@@ -3002,19 +3018,32 @@ function spawnObstacle(requireSafeCorridor = false) {
     ? (Math.random() < 0.52 ? 'log' : 'rock')
     : BOSS_OBSTACLE_TYPES[Math.floor(Math.random() * BOSS_OBSTACLE_TYPES.length)];
   const cfg = OBSTACLE_CFG[type];
+  let rockVariant = null;
+  if (type === 'rock') {
+    const pool = state.lastRockKey
+      ? ROCK_VARIANTS.filter((v) => v.spriteKey !== state.lastRockKey)
+      : ROCK_VARIANTS;
+    rockVariant = pool[Math.floor(Math.random() * pool.length)];
+  }
+  const obsR = rockVariant ? rockVariant.r : cfg.r;
+  const obsDrawW = rockVariant ? rockVariant.drawW : cfg.drawW;
   const topY = getRiverTopY(W - 40) + 32;
   const botY = getRiverBottomY(W - 40) - 32;
   const sy = requireSafeCorridor
-    ? findSafeObstacleY(cfg.r, W - 40)
+    ? findSafeObstacleY(obsR, W - 40)
     : topY + Math.random() * Math.max(40, botY - topY);
 
   if (sy === null) return false;
+  if (rockVariant) state.lastRockKey = rockVariant.spriteKey;
   state.obstacles.push({
     type,
+    spriteKey: rockVariant ? rockVariant.spriteKey : 'obstacleLog',
     x: W + 70,
     y: sy,
-    r: cfg.r,
-    drawW: cfg.drawW,
+    r: obsR,
+    drawW: obsDrawW,
+    submerge: rockVariant ? rockVariant.submerge : 0.38,
+    collarHalfWScale: rockVariant ? rockVariant.collarHalfWScale : 0.42,
     hp: cfg.hp,
     score: cfg.score,
     destructible: cfg.destructible,
@@ -6743,15 +6772,15 @@ function render() {
       order: 0,
       fn: () => {
         const isLog = o.type === 'log';
-        const key = isLog ? 'obstacleLog' : 'obstacleRock';
+        const key = isLog ? 'obstacleLog' : (o.spriteKey && isImgReady(o.spriteKey) ? o.spriteKey : 'obstacleRock');
         drawWaterClippedSprite(key, o.x, isLog ? o.y + Math.sin(o.bob) * 2.5 : o.y, o.drawW, {
-          submerge: isLog ? 0.38 : 0.42,
+          submerge: typeof o.submerge === 'number' ? o.submerge : (isLog ? 0.38 : 0.42),
           tintAlpha: 0.6,
           submergedAlpha: 0.78,
           rippleAmp: isLog ? 1.8 : 1.1,
           collar: true,
           collarWake: isLog ? 1.05 : 0.85,
-          collarHalfW: o.drawW * 0.42
+          collarHalfW: o.drawW * (o.collarHalfWScale || 0.42)
         });
       }
     });
