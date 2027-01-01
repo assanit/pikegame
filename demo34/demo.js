@@ -6,9 +6,13 @@ const W = 960;
 const H = 540;
 const MAX_DPR = 2;
 const MAX_DT = 0.05;
+const GAME_VERSION = 'v1.0.0';
+const GAME_BUILD_DATE = '2027-01-01';
+const RIVER_SCROLL_BOTTOM_Y = 510;
+let riverBoundsReady = false;
 
-// River channel bounds matching demo34/assets/bg_river.jpg in 960x540 space
-function getRiverTopY(x) {
+// Pure cove river bounds matching demo34/assets/bg_river.jpg in 960x540 space
+function getCoveRiverTopY(x) {
   const t = Math.max(0, Math.min(1, x / W));
   // Steeply clears willow roots/boulder on left, opens up toward upper-right waterfall
   if (t < 0.42) {
@@ -19,11 +23,38 @@ function getRiverTopY(x) {
   return 192 - k * 28;
 }
 
-function getRiverBottomY(x) {
+function getCoveRiverBottomY(x) {
   const t = Math.max(0, Math.min(1, x / W));
   if (t <= 0.6) return 510;
   const k = (t - 0.6) / 0.4;
   return 510 - k * 102;
+}
+
+// Flat horizontal channel on scrolling river (0% -> 82%), smoothly transitioning into cove contour
+function getRiverTopY(x) {
+  if (!riverBoundsReady) return getCoveRiverTopY(x);
+  if (state.mode === 'approach') {
+    const r = state.river;
+    if (!r || (!r.bridgeEntered && r.coveX >= W)) {
+      return RIVER_SCROLL_SHORE_Y;
+    }
+    const coveX = r.coveX;
+    if (x >= coveX) return getCoveRiverTopY(x - coveX);
+    return getVisualShoreContourY(x, coveX, coveX > 0.5);
+  }
+  return getCoveRiverTopY(x);
+}
+
+function getRiverBottomY(x) {
+  if (!riverBoundsReady) return getCoveRiverBottomY(x);
+  if (state.mode === 'approach') {
+    const r = state.river;
+    if (!r || (!r.bridgeEntered && r.coveX >= W) || x < r.coveX) {
+      return RIVER_SCROLL_BOTTOM_Y;
+    }
+    return getCoveRiverBottomY(x - r.coveX);
+  }
+  return getCoveRiverBottomY(x);
 }
 
 function getRiverSpan(x = W * 0.5) {
@@ -230,10 +261,8 @@ function getBossPoseScaleMult(spriteKey) {
 }
 
 const BOSS_SWIM_CYCLE = ['bossSwimA', 'bossSwimC', 'bossSwimB', 'bossSwimD'];
-function getBossSwimKey(animTime, rate) {
-  const idx = Math.floor(animTime * rate) % 4;
-  const key = BOSS_SWIM_CYCLE[idx < 0 ? idx + 4 : idx];
-  return isImgReady(key) ? key : idx % 2 === 0 ? 'bossSwimA' : 'bossSwimB';
+function getBossSwimKey() {
+  return 'bossSwimA';
 }
 function isBossSwimKey(key) {
   return key === 'bossSwimA' || key === 'bossSwimB' || key === 'bossSwimC' || key === 'bossSwimD';
@@ -242,10 +271,8 @@ function isBossSwimKey(key) {
 const PERCH_SWIM_CYCLE = ['enemyPerch', 'enemyPerch3', 'enemyPerch2', 'enemyPerch4'];
 const TORPEDO_SWIM_CYCLE = ['enemyTorpedo', 'enemyTorpedo3', 'enemyTorpedo2', 'enemyTorpedo4'];
 const PIKE_SWIM_CYCLE = ['enemyPike', 'enemyPike3', 'enemyPike2', 'enemyPike4'];
-function getEnemySwimKey(cycle, animTime, rate) {
-  const idx = Math.floor(animTime * rate) % 4;
-  const key = cycle[idx < 0 ? idx + 4 : idx];
-  return isImgReady(key) ? key : cycle[idx % 2 === 0 ? 0 : 2];
+function getEnemySwimKey(cycle) {
+  return cycle[0];
 }
 
 const BOAT_GRAB_CFG = {
@@ -354,7 +381,7 @@ const ROCK_VARIANTS = [
   { spriteKey: 'obstacleRock4', drawW: 78, r: 21, submerge: 0.40, collarHalfWScale: 0.44 }
 ];
 const BOSS_OBSTACLE_TYPES = ['log'];
-const COVE_NO_ROCK_PROGRESS = 0.88;
+const COVE_NO_ROCK_PROGRESS = 0.80;
 const BOSS_LOG_SPEED_MULT = 0.7;
 
 const PICKUP_CFG = {
@@ -494,7 +521,7 @@ const COVE_BRIDGE_W = 696;
 const COVE_BRIDGE_ADVANCE = COVE_BRIDGE_W - COVE_SEAM_W; // 576 px
 const COVE_BRIDGE_LEFT_FEATHER = 110;
 const COVE_BRIDGE_START = 0.82;
-const COVE_SETTLE_END = 0.99;
+const COVE_SETTLE_END = 0.965;
 
 const BRIDGE_SHORE_CONTOUR = [
   [440, RIVER_SCROLL_SHORE_Y],
@@ -510,7 +537,7 @@ const COVE_SHORE_CONTOUR = [
   [150, 236],
   [245, 212],
   [403, 192],
-  [W, getRiverTopY(W)]
+  [W, getCoveRiverTopY(W)]
 ];
 
 function samplePolylineY(pts, lx) {
@@ -601,8 +628,8 @@ function makeFeatheredCoveEdgeCanvas(img) {
 
   // Row-aware seam matching bg_river.jpg left contour (mossy gray boulder sits at x=0..108, y=228..300):
   // dissolve canopy before transition oak trunk (x=615), keep boulder rim crisp without ghosting over water, and full cosine blend on open water
-  const bankFadeW = Math.max(12, Math.round(edgeW * 0.30));
-  const rockFadeW = Math.max(8, Math.round(edgeW * 0.13));
+  const bankFadeW = Math.max(12, Math.round(edgeW * 0.24));
+  const rockFadeW = Math.max(4, Math.round(edgeW * 0.045));
   const waterFadeW = edgeW;
   const imgData = g.getImageData(0, 0, edgeW, natH);
   const data = imgData.data;
@@ -1646,10 +1673,10 @@ function createRiverState() {
 
 // Foreground foliage kinds: sprite key, height as fraction of H, anchor offset (fraction of H below canvas bottom), sway factor
 const FG_KINDS = {
-  fgCattails: { h: 0.305, yOff: 0.08, sway: 1, alpha: 0.96 },
+  fgCattails: { h: 0.305, yOff: 0.113, sway: 1, alpha: 0.96 },
   fgReedsTall: { h: 0.335, yOff: 0.085, sway: 1, alpha: 0.96 },
   fgFernBush: { h: 0.205, yOff: 0.05, sway: 0.35, alpha: 0.96 },
-  fgLilypadCluster: { h: 0.2, yOff: 0.0, sway: 0.25, alpha: 0.94 }
+  fgLilypadCluster: { h: 0.13, yOff: 0.035, sway: 0.25, alpha: 0.94 }
 };
 const FG_POOL = [
   ['fgCattails', 0.4],
@@ -1761,7 +1788,7 @@ function getVisualRiverTopY(x) {
 function getVisualRiverBottomY(x) {
   const coveX = state.river ? state.river.coveX : 0;
   if (x < coveX) return H - 14;
-  return getRiverBottomY(x - coveX);
+  return getCoveRiverBottomY(x - coveX);
 }
 
 function getEnemyMinY(x, type) {
@@ -1829,6 +1856,7 @@ const state = {
 };
 state.boat = createBoat();
 state.boss = createBoss();
+riverBoundsReady = true;
 
 function isGameplayMode() {
   return state.mode === 'approach' || state.mode === 'boss';
@@ -3616,7 +3644,7 @@ function spawnCattail(x, isSeamMask = false) {
   if (!slot) return false;
   slot.active = true;
   slot.x = x;
-  slot.y = H + Math.round(H * (isSeamMask ? 0.085 : 0.08));
+  slot.y = H + Math.round(H * (isSeamMask ? 0.118 : 0.113));
   slot.scale = isSeamMask ? 1.12 : 0.78 + Math.random() * 0.26;
   slot.flipX = isSeamMask ? false : Math.random() < 0.5;
   slot.speedMult = isSeamMask ? 1.04 : 1.2 + Math.random() * 0.1;
@@ -3655,7 +3683,7 @@ function updateWaterFlow(dt) {
       const prevCoveX = !river.bridgeEntered ? totalTravel : river.coveX;
       river.bridgeEntered = true;
       const coveFrac = Math.max(0, Math.min(1, (p - COVE_BRIDGE_START) / (COVE_SETTLE_END - COVE_BRIDGE_START)));
-      const coveEase = 1 - Math.pow(1 - coveFrac, 1.4);
+      const coveEase = 1 - Math.pow(1 - coveFrac, 1.25);
       river.coveX = coveFrac >= 1 ? 0 : totalTravel * (1 - coveEase);
       deltaCove = Math.max(0, prevCoveX - river.coveX);
       river.waterScrollX = (river.waterScrollX + deltaCove) % WATER_TILE_W;
@@ -4593,6 +4621,51 @@ function updateEnemies(dt) {
     }
   }
 
+  // Keep perches cleanly separated from teaser boss tail and river rocks
+  const teaser = state.mode === 'approach' && state.approach.teaser && state.approach.teaser.active && state.approach.teaser.phase !== 'dive'
+    ? state.approach.teaser
+    : null;
+  for (let i = 0; i < state.enemies.length; i++) {
+    const e = state.enemies[i];
+    if (e.type !== 'perch') continue;
+    let nudged = false;
+    if (teaser) {
+      const tx = teaser.x + 76 * teaser.scale * BOSS_SIZE_MULT;
+      const ty = teaser.y;
+      const minD = e.r + 58;
+      const dx = e.x - tx;
+      const dy = e.y - ty;
+      const dist = Math.hypot(dx, dy);
+      if (dist < minD) {
+        const nx = dist < 0.001 ? -0.6 : dx / dist;
+        const ny = dist < 0.001 ? (e.y < ty ? -0.8 : 0.8) : dy / dist;
+        const push = 130 * ((minD - dist) / minD) * dt;
+        e.x += nx * push * 0.85;
+        e.y += ny * push * 1.15;
+        nudged = true;
+      }
+    }
+    for (let k = 0; k < state.obstacles.length; k++) {
+      const o = state.obstacles[k];
+      if (o.type !== 'rock') continue;
+      const minD = e.r + o.r + 22;
+      const dx = e.x - o.x;
+      const dy = e.y - o.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < minD) {
+        const nx = dist < 0.001 ? 0 : dx / dist;
+        const ny = dist < 0.001 ? (e.y < o.y ? -1 : 1) : dy / dist;
+        const push = 135 * ((minD - dist) / minD) * dt;
+        e.x += nx * push * 0.65;
+        e.y += ny * push * 1.25;
+        nudged = true;
+      }
+    }
+    if (nudged) {
+      e.y = Math.max(getEnemyMinY(e.x, e.type), Math.min(getEnemyMaxY(e.x), e.y));
+    }
+  }
+
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const e = state.enemies[i];
     if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + BOAT_CFG.hitRadiusEnemy) {
@@ -4854,6 +4927,17 @@ function updatePickups(dt) {
     const p = state.pickups[i];
     p.x -= PICKUP_CFG.speed * dt;
     p.bob += dt * 4.4;
+    for (let k = 0; k < state.obstacles.length; k++) {
+      const o = state.obstacles[k];
+      if (o.type !== 'log') continue;
+      const minD = p.r + o.r + 22;
+      const dy = p.y - o.y;
+      const dist = Math.hypot(p.x - o.x, dy);
+      if (dist < minD) {
+        const dirY = Math.abs(dy) < 0.5 ? (p.y < getRiverSpan(p.x).mid ? 1 : -1) : Math.sign(dy);
+        p.y += dirY * 130 * ((minD - dist) / minD) * dt;
+      }
+    }
     p.y = Math.max(getPickupMinY(p.x), Math.min(getRiverBottomY(p.x) - (24 + TOUCH_BOTTOM_CLEARANCE), p.y));
 
     if (Math.hypot(p.x - b.x, p.y - b.y) < p.r + BOAT_CFG.pickupRadius) {
@@ -4976,6 +5060,8 @@ function drawWaterClippedSprite(
     rippleStep = 3,
     collar = true,
     collarWake = 1,
+    collarAlpha = 1,
+    collarWidthScale = 1,
     collarHalfW = null,
     collarOffsetX = 0
   } = {}
@@ -5020,22 +5106,33 @@ function drawWaterClippedSprite(
   }
 
   if (undulate && undulate.amp > 0.05) {
-    // Fish sprites face LEFT: head (u=0) stays steady, tail (u=1) swings smoothly
-    const slices = Math.max(8, Math.min(12, undulate.slices || 10));
-    const sw = img.naturalWidth / slices;
-    const dw = w / slices;
+    // Fish sprites face LEFT in local space (head u=0, tail tip u=1): lock head/jaw (0..0.35) completely
+    const headLock = undulate.headLock !== undefined ? undulate.headLock : 0.35;
+    const headSrcW = img.naturalWidth * headLock;
+    const headDstW = w * headLock;
+    sctx.drawImage(img, 0, 0, headSrcW + 0.9, img.naturalHeight, -w / 2, -h / 2, headDstW + 0.9, h);
+
+    const tailSlices = Math.max(24, Math.min(36, undulate.slices || 28));
+    const tailSrcSpan = img.naturalWidth - headSrcW;
+    const tailDstSpan = w - headDstW;
+    const sw = tailSrcSpan / tailSlices;
+    const baseDw = tailDstSpan / tailSlices;
     const phase = undulate.phase || 0;
-    const amp = undulate.amp;
-    const tailBoost = undulate.tailBoost || 1;
-    for (let i = 0; i < slices; i++) {
-      const u = (i + 0.5) / slices;
-      const bendWeight = Math.pow(Math.max(0, (u - 0.12) / 0.88), 1.45);
-      const tailExtra = tailBoost > 1 && u > 0.5 ? Math.pow((u - 0.5) / 0.5, 1.3) * (tailBoost - 1) : 0;
-      const dy = Math.sin(phase - u * 4.2) * amp * (bendWeight + tailExtra);
-      const sx = i * sw;
-      const dx = -w / 2 + i * dw;
-      const sSliceW = Math.min(img.naturalWidth - sx, sw + 0.8);
-      sctx.drawImage(img, sx, 0, sSliceW, img.naturalHeight, dx, -h / 2 + dy, dw + 0.85, h);
+    const maxAmp = undulate.amp * (undulate.tailBoost || 1);
+    const waveK = undulate.waveK || 3.4;
+    const foreshorten = undulate.foreshorten !== undefined ? undulate.foreshorten : 0.08;
+    let curDx = -w / 2 + headDstW;
+    for (let i = 0; i < tailSlices; i++) {
+      const t = (i + 0.5) / tailSlices;
+      const env = t * t;
+      const wave = Math.sin(phase - t * waveK);
+      const dy = wave * maxAmp * env;
+      const squeeze = 1 - foreshorten * env * (wave * wave);
+      const sliceDw = baseDw * squeeze;
+      const sx = headSrcW + i * sw;
+      const sSliceW = Math.min(img.naturalWidth - sx, sw + 0.9);
+      sctx.drawImage(img, sx, 0, sSliceW, img.naturalHeight, curDx, -h / 2 + dy, sliceDw + 1.05, h);
+      curDx += sliceDw;
     }
   } else {
     sctx.drawImage(img, -w / 2, -h / 2, w, h);
@@ -5169,40 +5266,46 @@ function drawWaterClippedSprite(
     }
 
     // Subtle expanding surface ring around intersection
-    ctx.globalAlpha = (1 - ringPulse) * 0.26 * alpha * Math.min(1.4, collarWake);
+    ctx.globalAlpha = (1 - ringPulse) * 0.26 * alpha * collarAlpha * Math.min(1.4, collarWake);
     ctx.strokeStyle = 'rgba(186, 246, 255, 0.9)';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.6 * collarWidthScale;
     ctx.beginPath();
     ctx.ellipse(collarX, worldWaterY, hw * (0.86 + ringPulse * 0.36), Math.max(4, hw * 0.11 * (0.9 + ringPulse * 0.3)), 0, 0, Math.PI * 2);
     ctx.stroke();
 
     // Wavy foam crest directly on worldWaterY
-    ctx.globalAlpha = Math.min(0.9, 0.68 * alpha * Math.min(1.3, collarWake));
+    const rockOrganic = collarWidthScale < 1;
+    ctx.globalAlpha = Math.min(0.9, 0.68 * alpha * collarAlpha * Math.min(1.3, collarWake));
     ctx.strokeStyle = 'rgba(165, 243, 252, 0.85)';
-    ctx.lineWidth = softEdge ? 4.4 : 3.2;
+    ctx.lineWidth = (softEdge ? 4.4 : 3.2) * collarWidthScale;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    const crestSegs = softEdge ? 16 : 8;
+    const crestSegs = softEdge ? 16 : rockOrganic ? 12 : 8;
     for (let i = 0; i <= crestSegs; i++) {
       const f = i / crestSegs;
       const fx = collarX - hw + hw * 2 * f;
       const fy = softEdge
         ? getClipWaveY(fx)
-        : worldWaterY + Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04) * 2.1;
+        : worldWaterY +
+          Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04) * 2.1 +
+          (rockOrganic ? Math.sin(state.time * 4.7 - f * 12.5 + cx * 0.07) * 1.1 : 0);
       if (i === 0) ctx.moveTo(fx, fy);
       else ctx.lineTo(fx, fy);
     }
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(240, 253, 255, 0.9)';
-    ctx.lineWidth = softEdge ? 2.1 : 1.5;
+    ctx.lineWidth = (softEdge ? 2.1 : 1.5) * collarWidthScale;
     ctx.beginPath();
     for (let i = 0; i <= crestSegs; i++) {
       const f = i / crestSegs;
       const fx = collarX - hw * 0.92 + hw * 1.84 * f;
       const fy = softEdge
         ? getClipWaveY(fx) - 0.8 + Math.sin(state.time * 7 + f * 11) * 1.1
-        : worldWaterY - 0.8 + Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04 + 0.5) * 1.7;
+        : worldWaterY -
+          0.8 +
+          Math.sin(state.time * 6.2 + f * 7.5 + cx * 0.04 + 0.5) * 1.7 +
+          (rockOrganic ? Math.sin(state.time * 4.7 - f * 12.5 + cx * 0.07 + 0.4) * 0.9 : 0);
       if (i === 0) ctx.moveTo(fx, fy);
       else ctx.lineTo(fx, fy);
     }
@@ -5211,13 +5314,13 @@ function drawWaterClippedSprite(
     // Trailing foam wisps carried downstream (right -> left)
     if (collarWake > 0.1) {
       const streakCount = collarWake >= 1.2 ? 3 : 2;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.8 * collarWidthScale;
       for (let k = 0; k < streakCount; k++) {
         const shift = ((state.time * 52 + k * 21) % 34) * Math.min(1.4, collarWake);
         const sx = collarX + hw * (0.45 + k * 0.16) + shift * 0.6;
         const sy = worldWaterY + (k - 0.5) * 4.5 + Math.sin(state.time * 5 + k) * 1.2;
         const len = 14 + k * 7 * Math.min(1.4, collarWake);
-        ctx.strokeStyle = `rgba(224, 247, 255, ${(0.36 - k * 0.08) * Math.min(1.2, collarWake)})`;
+        ctx.strokeStyle = `rgba(224, 247, 255, ${(0.36 - k * 0.08) * collarAlpha * Math.min(1.2, collarWake)})`;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
         ctx.lineTo(sx + len, sy);
@@ -5507,6 +5610,32 @@ function drawBackground() {
         ctx.restore();
       }
       ctx.drawImage(riverCache.coveLeftEdge, coveX, 0, COVE_SEAM_W, H);
+      // Soft shoreline contact shadow & dark bank tuft gliding off-screen with coveX (hides boulder/water vertical cut)
+      const edgeFade = Math.min(1, coveX / 28);
+      if (edgeFade > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = edgeFade;
+        ctx.fillStyle = 'rgba(18, 42, 34, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(coveX - 2, 298, 16, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(26, 48, 32, 0.62)';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 2.6;
+        const blades = [
+          [-3, 254, -7, 224],
+          [0, 260, -2, 212],
+          [4, 258, 7, 206],
+          [7, 248, 11, 218]
+        ];
+        for (const [x0, y0, x1, y1] of blades) {
+          ctx.beginPath();
+          ctx.moveTo(coveX + x0, y0);
+          ctx.quadraticCurveTo(coveX + (x0 + x1) * 0.5, (y0 + y1) * 0.5 - 4, coveX + x1, y1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     } else {
       ctx.drawImage(assets.bgRiver, coveX, 0, W, H);
     }
@@ -5618,7 +5747,19 @@ function drawForegroundCattails() {
     const h = Math.round(H * cfg.h) * c.scale;
     const w = h * aspect;
     const sway = Math.sin(state.time * 2.3 + c.swayPhase) * 0.032 * cfg.sway;
-    ctx.globalAlpha = cfg.alpha;
+    let alpha = cfg.alpha;
+    if (isGameplayMode() && state.boat) {
+      const bx = state.boat.x;
+      const by = state.boat.y;
+      const dx = Math.abs(bx - c.x);
+      const topEdge = c.y - h;
+      const overlapX = Math.max(0, 1 - dx / (w * 0.55 + 56));
+      const overlapY = by + 32 > topEdge && by - 24 < c.y ? 1 : 0;
+      if (overlapX > 0 && overlapY > 0) {
+        alpha = cfg.alpha - (cfg.alpha - 0.55) * Math.min(1, overlapX * 1.4);
+      }
+    }
+    ctx.globalAlpha = alpha;
     ctx.save();
     ctx.translate(c.x, c.y);
     ctx.rotate(sway);
@@ -5639,15 +5780,16 @@ function drawAmbientWater() {
     if (!isImgReady(a.type)) continue;
     if (a.x > river.coveX + 40) continue;
     const cx = Math.max(0, Math.min(W, a.x));
-    const topY = getVisualRiverTopY(cx);
-    const botY = getVisualRiverBottomY(cx);
     const img = assets[a.type];
     const isLily = a.type === 'envLilypadSmall';
-    const baseW = a.type === 'envAlgaeRibbon' ? 210 : a.type === 'envAlgaeBush' ? 96 : 76;
+    const isAlgaeRibbon = a.type === 'envAlgaeRibbon';
+    const topY = isLily ? getVisualRiverTopY(cx) : RIVER_SCROLL_SHORE_Y;
+    const botY = isLily ? getVisualRiverBottomY(cx) : H - 14;
+    const baseW = isAlgaeRibbon ? 210 : a.type === 'envAlgaeBush' ? 96 : 76;
     const w = baseW * a.scale;
     const h = w * (img.naturalHeight / img.naturalWidth);
-    const bob = Math.sin(state.time * (isLily ? 1.6 : 1.1) + a.phase);
-    const y = topY + (botY - topY) * a.laneT + bob * (isLily ? 2.2 : 4);
+    const bob = isLily ? Math.sin(state.time * 1.6 + a.phase) * 2.2 : 0;
+    const y = topY + (botY - topY) * a.laneT + bob;
     const edge = Math.min(1, Math.max(0, Math.min(a.x + 120, W + 140 - a.x) / 120));
     ctx.globalAlpha = a.alpha * edge;
     ctx.save();
@@ -5925,7 +6067,7 @@ function drawBossDeepShadow() {
     collar: false,
     hitFlash: boss.hurtFlash > 0,
     hitFlashMode: 'rim',
-    undulate: { slices: 12, amp: undulAmp, phase: boss.animTime * 9.5 }
+    undulate: { slices: 28, amp: undulAmp, phase: boss.animTime * 9.5, waveK: 3.5, foreshorten: 0.08 }
   });
   if (!drew) {
     drawShadow(boss.x, boss.y, 76 * poseScaleMult, 26 * poseScaleMult, 0.35);
@@ -5999,8 +6141,17 @@ function drawBoss() {
   const isTailSlamPose = key === 'bossTailSlam';
   const isGrabPose = key === 'bossGrabA' || key === 'bossGrabB';
   const isLatched = boss.state === 'boat_grab' && boss.grabSub === 'latch';
-  const undulFreq = boss.state === 'lunge_dash' ? 14 : boss.state === 'wave_volley' ? 11.5 : 7.5;
-  const undulAmp = boss.state === 'lunge_dash' ? 10 : boss.state === 'wave_volley' ? 9 : 7.5;
+  const isLunge = boss.state === 'lunge_dash' || boss.state === 'lunge_warn';
+  const isVolley = boss.state === 'wave_volley';
+  const bossUndul = isSwimPair
+    ? isLunge
+      ? { slices: 32, amp: 9.5, phase: boss.animTime * 15.0, waveK: 4.0, foreshorten: 0.11 }
+      : isVolley
+      ? { slices: 32, amp: 10.5, phase: boss.animTime * 10.8, waveK: 3.6, foreshorten: 0.10 }
+      : { slices: 32, amp: 8.5, phase: boss.animTime * 6.8, waveK: 3.4, foreshorten: 0.08 }
+    : isStunPose
+    ? { slices: 24, amp: 1.8, phase: boss.animTime * 5.0, waveK: 2.8, foreshorten: 0.02 }
+    : null;
   const wake = boss.state === 'lunge_dash' ? 1.65 : boss.state === 'wave_volley' ? 1.35 : isLatched ? 1.45 : 1.05;
   const poseRefH = isSwimPair || isStunPose ? 92 : isTailSlamPose || isGrabPose ? 110 : 165;
   const poseCollarW = isSwimPair || isSmug || isStunPose ? 96 : isTailSlamPose ? 92 : isGrabPose ? 88 : 68;
@@ -6022,7 +6173,7 @@ function drawBoss() {
     softEdge: isSmug,
     hitFlash: boss.hurtFlash > 0,
     hitFlashMode: 'rim',
-    undulate: isSwimPair ? { slices: 12, amp: undulAmp, phase: boss.animTime * undulFreq } : null
+    undulate: bossUndul
   });
   if (!drew) {
     ctx.save();
@@ -6070,36 +6221,27 @@ function drawEnemyEntity(e) {
   let wake = 1.0;
 
   if (e.type === 'perch') {
-    const spdRatio = Math.max(0.75, Math.min(1.6, Math.hypot(e.vx || 0, e.vy || 0) / ENEMY_CFG.perch.speed));
-    key = e.snapTimer > 0 ? 'enemyPerch2' : getEnemySwimKey(PERCH_SWIM_CYCLE, e.animTime, 5.2 * spdRatio);
+    key = 'enemyPerch';
     const depthT = Math.max(0, Math.min(1, (e.y - 190) / 300));
     perspScale = 0.90 + depthT * 0.18;
-    scale = perspScale * (e.snapTimer > 0 ? 1 + Math.sin((e.snapTimer / 0.18) * Math.PI) * 0.02 : 1);
+    scale = perspScale * (e.snapTimer > 0 ? 1 + Math.sin((e.snapTimer / 0.18) * Math.PI) * 0.025 : 1);
     submerge = 0.5;
-    undul = { slices: 8, amp: 3.5, phase: e.animTime * 8.5 };
+    undul = { slices: 24, amp: 4.8, phase: e.animTime * 10.5, waveK: 3.2, foreshorten: 0.09 };
     wake = 0.85;
   } else if (e.type === 'torpedo') {
-    const spdRatio = e.warnT > 0 ? 0.65 : Math.max(0.85, Math.min(1.6, Math.abs(e.vx || ENEMY_CFG.torpedo.speed) / ENEMY_CFG.torpedo.speed));
-    key = getEnemySwimKey(TORPEDO_SWIM_CYCLE, e.animTime, 9.0 * spdRatio);
+    key = 'enemyTorpedo';
     submerge = 0.55;
-    undul = { slices: 10, amp: 5.5, phase: e.animTime * 15.5 };
+    undul = { slices: 26, amp: 5.2, phase: e.animTime * 17.5, waveK: 4.0, foreshorten: 0.10 };
     wake = 1.55;
   } else if (e.type === 'pike') {
-    const spdRatio = Math.max(0.75, Math.min(1.6, Math.hypot(e.vx || 0, e.vy || 0) / ENEMY_CFG.pike.speed));
-    key = getEnemySwimKey(PIKE_SWIM_CYCLE, e.animTime, 6.4 * spdRatio);
+    key = 'enemyPike';
     submerge = 0.57;
-    undul = { slices: 10, amp: 5.0, phase: e.animTime * 10.5 };
+    undul = { slices: 26, amp: 6.2, phase: e.animTime * 10.0, waveK: 3.5, foreshorten: 0.09 };
     wake = 1.15;
   } else {
-    if (e.spitHoldTimer > 0) {
-      key = 'enemySpitterSpit';
-    } else if (!hasNoTelegraphs() && e.fireCd <= 0.42 && e.x > 160 && e.x < W - 20) {
-      key = e.fireCd > 0.14 && isImgReady('enemySpitterCharge') ? 'enemySpitterCharge' : 'enemySpitterSpit';
-    } else {
-      key = 'enemySpitterIdle';
-    }
+    key = e.spitHoldTimer > 0 ? 'enemySpitterSpit' : 'enemySpitterIdle';
     submerge = 0.5;
-    undul = { slices: 8, amp: 3.0, phase: e.animTime * 7.2 };
+    undul = { slices: 24, amp: 3.4, phase: e.animTime * 7.4, waveK: 3.0, foreshorten: 0.06 };
     wake = 0.9;
   }
 
@@ -6147,7 +6289,7 @@ function drawApproachCalmShadow(x, y) {
     rippleAmp: 3.2,
     rippleStep: 3,
     collar: false,
-    undulate: { slices: 12, amp: 7, phase: state.time * 8.5 }
+    undulate: { slices: 28, amp: 7.5, phase: state.time * 8.2, waveK: 3.4, foreshorten: 0.08 }
   });
   if (!drew) {
     drawShadow(x, y, 76 * BOSS_SIZE_MULT, 26 * BOSS_SIZE_MULT, 0.35);
@@ -6183,9 +6325,15 @@ function drawTeaserBoss() {
   const isSmug = key === 'bossSmug';
   const isTailSlamPose = key === 'bossTailSlam';
   const isWindupOrStrike = t.phase === 'windup' || t.phase === 'strike';
-  const undulAmp = isWindupOrStrike ? 11.5 : 8;
-  const undulFreq = isWindupOrStrike ? 13.5 : 8;
-  const tailBoost = isWindupOrStrike ? 1.55 : 1.0;
+  const teaserUndul = isSwimPair
+    ? {
+        slices: 32,
+        amp: isWindupOrStrike ? 11.5 : 8.5,
+        phase: t.animTime * (isWindupOrStrike ? 13.0 : 7.5),
+        waveK: isWindupOrStrike ? 3.8 : 3.4,
+        foreshorten: isWindupOrStrike ? 0.11 : 0.08
+      }
+    : null;
 
   const bobY = Math.sin(state.time * 3.4) * 3.5;
   const drew = drawWaterClippedSprite(key, t.x, t.y + bobY, BOSS_CFG.drawW, {
@@ -6204,7 +6352,7 @@ function drawTeaserBoss() {
     softEdge: isSmug,
     hitFlash: t.hurtFlash > 0,
     hitFlashMode: 'rim',
-    undulate: isSwimPair ? { slices: 12, amp: undulAmp, phase: t.animTime * undulFreq, tailBoost } : null
+    undulate: teaserUndul
   });
   if (!drew) {
     ctx.save();
@@ -6788,7 +6936,9 @@ function render() {
           submergedAlpha: 0.78,
           rippleAmp: isLog ? 1.8 : 1.1,
           collar: true,
-          collarWake: isLog ? 1.05 : 0.85,
+          collarWake: isLog ? 1.05 : 0.72,
+          collarAlpha: isLog ? 1.0 : 0.56,
+          collarWidthScale: isLog ? 1.0 : 0.65,
           collarHalfW: o.drawW * (o.collarHalfWScale || 0.42)
         });
       }
@@ -7944,6 +8094,12 @@ function syncTestBridge() {
 }
 
 // Boot
+const demoVerEl = document.getElementById('demoVer');
+if (demoVerEl) demoVerEl.textContent = ` · ${GAME_VERSION}`;
+const versionBadgeEl = document.getElementById('versionBadge');
+if (versionBadgeEl) versionBadgeEl.textContent = `${GAME_VERSION} • ${GAME_BUILD_DATE}`;
+const pauseVersionBadgeEl = document.getElementById('pauseVersionBadge');
+if (pauseVersionBadgeEl) pauseVersionBadgeEl.textContent = `Версія ${GAME_VERSION}`;
 loadAssets();
 dev.enabled = loadInitialTestMode();
 syncTestBridge();
