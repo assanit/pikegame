@@ -6,7 +6,7 @@ const W = 960;
 const H = 540;
 const MAX_DPR = 2;
 const MAX_DT = 0.05;
-const GAME_VERSION = 'v1.0.3';
+const GAME_VERSION = 'v1.0.4';
 const GAME_BUILD_DATE = '2027-01-01';
 const RIVER_SCROLL_BOTTOM_Y = 510;
 let riverBoundsReady = false;
@@ -5435,7 +5435,7 @@ function drawWaterClippedSprite(
 
   // 2. Dynamic waterline (living sine wave)
   const clampedSub = Math.max(0, Math.min(1, submerge));
-  const waveDy = Math.sin(state.time * 4.2 + cx * 0.028) * 2.2;
+  const waveDy = Math.sin(state.time * 4.2 + cx * 0.028) * (groundedRock ? 0.85 : 2.2);
   let worldWaterY;
   if (surfaceY !== null) {
     worldWaterY = surfaceY + waveDy;
@@ -5454,6 +5454,13 @@ function drawWaterClippedSprite(
   const localWaterY = Math.max(0, Math.min(bh, worldWaterY - topY));
 
   const getClipWaveY = (px) => {
+    if (groundedRock) {
+      return (
+        worldWaterY +
+        Math.sin(state.time * 3.6 + px * 0.11) * 1.15 +
+        Math.sin(state.time * 2.4 - px * 0.19) * 0.45
+      );
+    }
     if (softEdge) {
       return (
         worldWaterY +
@@ -5474,68 +5481,85 @@ function drawWaterClippedSprite(
     subCtx.drawImage(scratchMain, 0, 0, bw, bh, 0, 0, bw, bh);
     subCtx.save();
     subCtx.globalCompositeOperation = 'source-atop';
-    const baseTint = tintAlpha !== null ? tintAlpha : 0.56 + Math.min(0.16, Math.max(0, clampedSub - 0.35) * 0.28);
-    const tg = subCtx.createLinearGradient(0, Math.max(0, localWaterY - 4), 0, bh);
     if (groundedRock) {
-      tg.addColorStop(0, 'rgba(8, 44, 52, 0.68)');
-      tg.addColorStop(0.35, 'rgba(8, 42, 50, 0.78)');
-      tg.addColorStop(1, 'rgba(6, 30, 38, 0.90)');
-    } else {
-      tg.addColorStop(0, `rgba(11, 78, 88, ${Math.min(0.76, baseTint).toFixed(2)})`);
-      tg.addColorStop(1, `rgba(6, 52, 62, ${Math.min(0.84, baseTint + 0.12).toFixed(2)})`);
-    }
-    subCtx.fillStyle = tg;
-    subCtx.fillRect(0, 0, bw, bh);
-    subCtx.restore();
+      const spriteTopLocal = bh * 0.5 - h * 0.5;
+      const rockBotLocal = Math.min(bh, spriteTopLocal + h * 0.945);
+      const rg = subCtx.createLinearGradient(0, Math.max(0, localWaterY - 2), 0, Math.max(localWaterY + 4, rockBotLocal));
+      rg.addColorStop(0, 'rgba(14, 62, 66, 0.55)');
+      rg.addColorStop(0.55, 'rgba(12, 55, 60, 0.72)');
+      rg.addColorStop(1, 'rgba(10, 48, 54, 0.85)');
+      subCtx.fillStyle = rg;
+      subCtx.fillRect(0, 0, bw, bh);
+      subCtx.restore();
 
-    if (groundedRock) {
-      // Narrow wet-stone dark band clipped strictly inside the rock sprite's own alpha silhouette
+      // Softly dissolve bottom ~25-30% of submerged rock silhouette into river depth (no hard bottom edge)
+      const subRockH = Math.max(5, rockBotLocal - localWaterY);
+      const fadeStartY = localWaterY + subRockH * 0.62;
+      const fadeEndY = Math.max(fadeStartY + 2, rockBotLocal);
+      const s0 = Math.max(0, Math.min(0.97, fadeStartY / bh));
+      const sMid = Math.max(s0 + 0.005, Math.min(0.985, (fadeStartY + (fadeEndY - fadeStartY) * 0.55) / bh));
+      const s1 = Math.max(sMid + 0.005, Math.min(1, fadeEndY / bh));
+      subCtx.save();
+      subCtx.globalCompositeOperation = 'destination-in';
+      const fadeG = subCtx.createLinearGradient(0, 0, 0, bh);
+      fadeG.addColorStop(0, 'rgba(0, 0, 0, 1)');
+      fadeG.addColorStop(s0, 'rgba(0, 0, 0, 1)');
+      fadeG.addColorStop(sMid, 'rgba(0, 0, 0, 0.45)');
+      fadeG.addColorStop(s1, 'rgba(0, 0, 0, 0)');
+      if (s1 < 1) fadeG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      subCtx.fillStyle = fadeG;
+      subCtx.fillRect(0, 0, bw, bh);
+      subCtx.restore();
+
+      // Narrow ~5.5 px damp wet-stone strip right along waterY inside the rock silhouette
       sctx.save();
       sctx.globalCompositeOperation = 'source-atop';
-      const wetBandG = sctx.createLinearGradient(0, Math.max(0, localWaterY - 8), 0, Math.min(bh, localWaterY + 3));
-      wetBandG.addColorStop(0, 'rgba(8, 44, 52, 0)');
-      wetBandG.addColorStop(0.55, 'rgba(8, 44, 52, 0.54)');
-      wetBandG.addColorStop(1, 'rgba(6, 32, 40, 0.66)');
+      const wetTop = Math.max(0, localWaterY - 5.5);
+      const wetBot = Math.min(bh, localWaterY + 2.5);
+      const wetBandG = sctx.createLinearGradient(0, wetTop, 0, Math.max(wetTop + 1, wetBot));
+      wetBandG.addColorStop(0, 'rgba(10, 40, 44, 0)');
+      wetBandG.addColorStop(0.45, 'rgba(10, 40, 44, 0.24)');
+      wetBandG.addColorStop(0.82, 'rgba(10, 38, 42, 0.46)');
+      wetBandG.addColorStop(1, 'rgba(10, 36, 40, 0.52)');
       sctx.fillStyle = wetBandG;
-      sctx.fillRect(0, Math.max(0, localWaterY - 8), bw, 12);
+      sctx.fillRect(0, wetTop, bw, wetBot - wetTop + 1);
       sctx.restore();
+    } else {
+      const baseTint = tintAlpha !== null ? tintAlpha : 0.56 + Math.min(0.16, Math.max(0, clampedSub - 0.35) * 0.28);
+      const tg = subCtx.createLinearGradient(0, Math.max(0, localWaterY - 4), 0, bh);
+      tg.addColorStop(0, `rgba(11, 78, 88, ${Math.min(0.76, baseTint).toFixed(2)})`);
+      tg.addColorStop(1, `rgba(6, 52, 62, ${Math.min(0.84, baseTint + 0.12).toFixed(2)})`);
+      subCtx.fillStyle = tg;
+      subCtx.fillRect(0, 0, bw, bh);
+      subCtx.restore();
     }
 
     const step = Math.max(2, Math.min(4, rippleStep));
+    const subStartSy = groundedRock ? Math.max(0, Math.floor(localWaterY - 2)) : Math.floor(localWaterY);
     const subSpan = Math.max(1, bh - localWaterY);
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha * submergedAlpha;
-    for (let sy = Math.floor(localWaterY); sy < bh; sy += step) {
+    if (groundedRock) {
+      ctx.beginPath();
+      const subSegs = 14;
+      for (let i = 0; i <= subSegs; i++) {
+        const px = leftX + (bw * i) / subSegs;
+        const py = getClipWaveY(px) - 0.35;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.lineTo(leftX + bw + 6, topY + bh + 6);
+      ctx.lineTo(leftX - 6, topY + bh + 6);
+      ctx.closePath();
+      ctx.clip();
+    }
+    for (let sy = subStartSy; sy < bh; sy += step) {
       const sh = Math.min(step, bh - sy);
-      const depthFrac = (sy - localWaterY) / subSpan;
+      const depthFrac = Math.max(0, (sy - localWaterY) / subSpan);
       const dx = Math.sin(state.time * 6.5 + sy * 0.22 + cx * 0.05) * rippleAmp * (0.4 + 0.6 * depthFrac);
       ctx.drawImage(scratchSub, 0, sy, bw, sh, leftX + dx, topY + sy, bw, sh);
     }
-    ctx.restore();
-  }
-
-  // Upper/back arm of upstream-right horseshoe bow surge (drawn beneath dry upper rock in 3/4 view)
-  if (groundedRock && collar && localWaterY > 2 && localWaterY < bh - 2) {
-    const hw = collarHalfW !== null ? collarHalfW : Math.min(w * 0.44, 96);
-    const rx = hw * 1.04;
-    const ry = Math.max(8, hw * 0.25);
-    const colX = drawCenterX + collarOffsetX - hw * 0.02;
-    const wave = Math.sin(state.time * 5.2 + cx * 0.06) * 1.2;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.globalAlpha = 0.62 * alpha;
-    ctx.strokeStyle = 'rgba(186, 246, 255, 0.85)';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.ellipse(colX, worldWaterY + wave * 0.35, rx, ry, 0, -Math.PI * 0.78, 0.08);
-    ctx.stroke();
-    ctx.globalAlpha = 0.78 * alpha;
-    ctx.strokeStyle = 'rgba(245, 254, 255, 0.92)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(colX + 1.5, worldWaterY - 0.6 + wave * 0.35, rx * 0.98, ry * 0.95, 0, -Math.PI * 0.68, 0.06);
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -5547,8 +5571,8 @@ function drawWaterClippedSprite(
     ctx.beginPath();
     ctx.moveTo(leftX - 8, topY - 8);
     ctx.lineTo(leftX + bw + 8, topY - 8);
-    ctx.lineTo(leftX + bw + 8, worldWaterY + (softEdge ? 4 : 1));
-    const segs = softEdge ? 18 : 6;
+    ctx.lineTo(leftX + bw + 8, worldWaterY + (softEdge ? 4 : groundedRock ? 2 : 1));
+    const segs = softEdge ? 18 : groundedRock ? 14 : 6;
     for (let i = segs; i >= 0; i--) {
       const px = leftX + (bw * i) / segs;
       ctx.lineTo(px, getClipWaveY(px));
@@ -5564,72 +5588,11 @@ function drawWaterClippedSprite(
   }
 
   // 5. Living white-turquoise waterline collar, elliptical rings, and right -> left foam wake
-  if (collar && localWaterY > 2 && localWaterY < bh - 2) {
+  if (collar && !groundedRock && localWaterY > 2 && localWaterY < bh - 2) {
     const hw = collarHalfW !== null ? collarHalfW : Math.min(w * 0.44, 96);
     const collarX = drawCenterX + collarOffsetX;
     const ringPulse = (state.time * 1.15 + (cx % 17) * 0.13) % 1;
     ctx.save();
-
-    if (groundedRock) {
-      const rx = hw * 1.04;
-      const ry = Math.max(8, hw * 0.25);
-      const colX = collarX - hw * 0.02;
-      const wave = Math.sin(state.time * 5.2 + cx * 0.06) * 1.2;
-      ctx.lineCap = 'round';
-      // Narrow dark wet contact crease strictly hugging the front waterline (no floating oval shadow)
-      ctx.globalAlpha = 0.50 * alpha;
-      ctx.strokeStyle = 'rgba(8, 44, 52, 0.95)';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.ellipse(colX, worldWaterY + 1.2 + wave * 0.25, rx * 0.95, ry * 0.92, 0, -0.04, Math.PI * 0.74);
-      ctx.stroke();
-
-      // Upstream-RIGHT horseshoe foam bow surge wrapping cleanly back-left along lower flank
-      ctx.globalAlpha = 0.76 * alpha;
-      ctx.strokeStyle = 'rgba(186, 246, 255, 0.92)';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.ellipse(colX, worldWaterY + wave * 0.35, rx, ry, 0, -0.10, Math.PI * 0.76);
-      ctx.stroke();
-
-      ctx.globalAlpha = 0.92 * alpha;
-      ctx.strokeStyle = 'rgba(245, 254, 255, 0.96)';
-      ctx.lineWidth = 1.9;
-      ctx.beginPath();
-      ctx.ellipse(colX + 1.5, worldWaterY - 0.3 + wave * 0.35, rx * 0.98, ry * 0.94, 0, -0.12, Math.PI * 0.68);
-      ctx.stroke();
-
-      // Bright churning nose crest right against incoming right->left current
-      ctx.globalAlpha = (0.78 + Math.sin(state.time * 7.2 + cx * 0.09) * 0.16) * alpha;
-      ctx.strokeStyle = '#f8feff';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.ellipse(colX + 2.2, worldWaterY + wave * 0.3, rx * 1.01, ry * 0.98, 0, -0.28, 0.36);
-      ctx.stroke();
-
-      // Downstream LEFT foam filaments peeling off both horseshoe shoulders
-      const tips = [
-        { tx: colX - rx * 0.68, ty: worldWaterY - ry * 0.72, dy: -2.2 },
-        { tx: colX - rx * 0.66, ty: worldWaterY + ry * 0.74, dy: 2.4 },
-        { tx: colX - rx * 0.48, ty: worldWaterY + ry * 0.88, dy: 3.4 }
-      ];
-      for (let k = 0; k < tips.length; k++) {
-        const tp = tips[k];
-        const shift = (state.time * 58 + k * 14 + (cx % 13)) % 24;
-        const len = 14 + k * 5;
-        const fade = Math.max(0.12, 1 - shift / 24);
-        ctx.globalAlpha = 0.42 * fade * alpha;
-        ctx.strokeStyle = k === 0 ? 'rgba(224, 247, 255, 0.9)' : 'rgba(240, 253, 255, 0.9)';
-        ctx.lineWidth = k === 2 ? 1.3 : 1.7;
-        ctx.beginPath();
-        ctx.moveTo(tp.tx - shift * 0.7, tp.ty);
-        ctx.lineTo(tp.tx - shift * 0.7 - len, tp.ty + tp.dy);
-        ctx.stroke();
-      }
-
-      ctx.restore();
-      return { worldWaterY, w, h, drawCenterX, drawCenterY };
-    }
 
     if (softEdge) {
       // Soft teal mist feather along the wavy chin waterline so straight horizontal cuts vanish
@@ -7381,66 +7344,7 @@ function render() {
 
   drawOarRipples();
 
-  // Soft water-surface contact shadows (aerial boss keeps shadow pinned on surface)
-  for (const o of state.obstacles) {
-    if (o.type === 'rock') {
-      const hw = o.drawW * (o.collarHalfWScale || 0.42);
-      const wy = o.y + 5;
-      ctx.save();
-      // 1) Downstream (LEFT) darkened leeward water slipstream matching right->left river flow
-      const leeG = ctx.createLinearGradient(o.x - o.r * 0.1, wy, o.x - o.r * 2.9, wy);
-      leeG.addColorStop(0, 'rgba(7, 46, 56, 0.34)');
-      leeG.addColorStop(0.55, 'rgba(7, 46, 56, 0.16)');
-      leeG.addColorStop(1, 'rgba(7, 46, 56, 0)');
-      ctx.fillStyle = leeG;
-      ctx.beginPath();
-      ctx.moveTo(o.x - o.r * 0.08, wy - 9);
-      ctx.lineTo(o.x - o.r * 2.9, wy - 20);
-      ctx.lineTo(o.x - o.r * 2.9, wy + 21);
-      ctx.lineTo(o.x - o.r * 0.08, wy + 10);
-      ctx.closePath();
-      ctx.fill();
-
-      // 2) Diverging V-shaped downstream (LEFT) wake/ripple arms with gentle shimmer
-      ctx.lineCap = 'round';
-      const shim = Math.sin(state.time * 4.4 + o.y * 0.08) * 1.4;
-      const vTopG = ctx.createLinearGradient(o.x + hw * 0.18, wy - 7, o.x - hw * 2.35, wy - 19);
-      vTopG.addColorStop(0, 'rgba(224, 247, 255, 0.48)');
-      vTopG.addColorStop(0.55, 'rgba(186, 230, 253, 0.24)');
-      vTopG.addColorStop(1, 'rgba(186, 230, 253, 0)');
-      ctx.strokeStyle = vTopG;
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(o.x + hw * 0.18, wy - 7);
-      ctx.quadraticCurveTo(o.x - hw * 1.05, wy - 13 + shim * 0.5, o.x - hw * 2.35, wy - 19 + shim);
-      ctx.stroke();
-
-      const vBotG = ctx.createLinearGradient(o.x + hw * 0.18, wy + 8, o.x - hw * 2.35, wy + 20);
-      vBotG.addColorStop(0, 'rgba(224, 247, 255, 0.52)');
-      vBotG.addColorStop(0.55, 'rgba(186, 230, 253, 0.26)');
-      vBotG.addColorStop(1, 'rgba(186, 230, 253, 0)');
-      ctx.strokeStyle = vBotG;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(o.x + hw * 0.18, wy + 8);
-      ctx.quadraticCurveTo(o.x - hw * 1.05, wy + 14 - shim * 0.5, o.x - hw * 2.35, wy + 20 - shim);
-      ctx.stroke();
-
-      // 3) Subtle drifting leeward eddy arcs inside the calm wake
-      for (let k = 0; k < 2; k++) {
-        const phase = (state.time * 42 + k * 20 + (o.x % 11)) % 36;
-        const fade = Math.max(0.08, 1 - phase / 36);
-        const ex = o.x - hw * 0.85 - phase * 0.95;
-        const ey = wy + (k === 0 ? -3 : 4) + Math.sin(state.time * 5 + k * 2) * 1.5;
-        ctx.strokeStyle = `rgba(224, 247, 255, ${(0.24 * fade).toFixed(2)})`;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.ellipse(ex, ey, 6 + phase * 0.14, 2.2 + phase * 0.04, 0, k === 0 ? 0.3 : Math.PI + 0.3, k === 0 ? Math.PI - 0.3 : Math.PI * 2 - 0.3);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
+  // Soft water-surface contact shadows (aerial boss keeps shadow pinned on surface; rocks/logs have no circular shadow)
   for (const p of state.pickups) drawShadow(p.x, p.y + 16, 21, 8, 0.2);
   for (const e of state.enemies) if (e.type !== 'torpedo' || e.warnT <= 0) drawShadow(e.x, e.y + 16, e.r * 1.3, 8, 0.2);
   drawShadow(state.boat.x, state.boat.y + 30, 62, 16, 0.28);
@@ -7470,12 +7374,12 @@ function render() {
         const drew = drawWaterClippedSprite(key, o.x, oy, o.drawW, {
           submerge: typeof o.submerge === 'number' ? o.submerge : (isLog ? 0.38 : 0.42),
           tintAlpha: 0.6,
-          submergedAlpha: 0.78,
-          rippleAmp: isLog ? 1.8 : 1.1,
-          collar: true,
-          collarWake: isLog ? 1.05 : 0.72,
-          collarAlpha: isLog ? 1.0 : 0.56,
-          collarWidthScale: isLog ? 1.0 : 0.65,
+          submergedAlpha: isLog ? 0.78 : 0.9,
+          rippleAmp: isLog ? 1.8 : 0.65,
+          collar: isLog,
+          collarWake: isLog ? 1.05 : 0,
+          collarAlpha: isLog ? 1.0 : 0,
+          collarWidthScale: 1.0,
           collarHalfW: o.drawW * (o.collarHalfWScale || 0.42),
           groundedRock: !isLog
         });
