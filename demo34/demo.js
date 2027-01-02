@@ -6,7 +6,7 @@ const W = 960;
 const H = 540;
 const MAX_DPR = 2;
 const MAX_DT = 0.05;
-const GAME_VERSION = 'v1.0.2';
+const GAME_VERSION = 'v1.0.3';
 const GAME_BUILD_DATE = '2027-01-01';
 const RIVER_SCROLL_BOTTOM_Y = 510;
 let riverBoundsReady = false;
@@ -79,7 +79,7 @@ const DIFFICULTIES = {
     boatMaxHp: 6,
     maxArmor: 0,
     bossHp: 360,
-    enemyHp: { perch: 10, pike: 20, spitter: 30, torpedo: 10 },
+    enemyHp: { perch: 20, pike: 20, spitter: 30, torpedo: 10 },
     speedMult: 0.88,
     spawnRateMult: 0.85,
     stunDur: 1.8,
@@ -92,7 +92,7 @@ const DIFFICULTIES = {
     boatMaxHp: 5,
     maxArmor: 0,
     bossHp: 580,
-    enemyHp: { perch: 20, pike: 30, spitter: 40, torpedo: 20 },
+    enemyHp: { perch: 30, pike: 30, spitter: 40, torpedo: 20 },
     speedMult: 1.0,
     spawnRateMult: 1.0,
     stunDur: 1.45,
@@ -105,7 +105,7 @@ const DIFFICULTIES = {
     boatMaxHp: 4,
     maxArmor: 2,
     bossHp: 720,
-    enemyHp: { perch: 30, pike: 40, spitter: 60, torpedo: 30 },
+    enemyHp: { perch: 40, pike: 40, spitter: 60, torpedo: 30 },
     speedMult: 1.15,
     spawnRateMult: 1.18,
     stunDur: 1.15,
@@ -363,11 +363,23 @@ const LEVEL1_PACE = {
 };
 
 const ENEMY_CFG = {
-  perch: { hp: 20, score: 35, r: 22, drawW: 66, speed: 150, flipX: false },
+  perch: { hp: 30, score: 35, r: 22, drawW: 66, speed: 150, flipX: false },
   pike: { hp: 30, score: 50, r: 24, drawW: 104, speed: 156, flipX: false },
   spitter: { hp: 40, score: 75, r: 26, drawW: 78, speed: 96, fireCd: 2.25, spitSpeed: 265, flipX: false },
-  torpedo: { hp: 20, score: 65, r: 22, drawW: 112, speed: 450, warnT: 0.72, flipX: false }
+  torpedo: { hp: 20, score: 65, r: 22, drawW: 112, speed: 580, warnT: 0.72, flipX: false }
 };
+const PERCH_DASH_CFG = {
+  cdMin: 2.4,
+  cdMax: 3.2,
+  warnDur: 0.22, // easy only (!hasNoTelegraphs())
+  dur: 0.25,     // ~95 px burst on normal (84 px easy / 109 px hard)
+  speed: 380,
+  minX: 240,
+  maxX: 860,
+  minBoatDist: 145
+};
+const SPITTER_SPIT_ANIM_DUR = 0.28;
+const BOSS_INTRO_DUR = 1.45;
 
 const OBSTACLE_CFG = {
   log: { r: 24, drawW: 116, hp: 35, score: 20, destructible: true },
@@ -1168,6 +1180,24 @@ const boatWakePool = Array.from({ length: 16 }, () => ({
 }));
 let wakePoolIdx = 0;
 
+// Reusable circular buffer of boat oar-blade ripples & droplets (limit 28, no per-frame allocation)
+const OAR_RIPPLE_MAX = 28;
+const oarRipples = Array.from({ length: OAR_RIPPLE_MAX }, () => ({
+  active: false,
+  kind: 'ring', // 'ring' | 'drop'
+  x: 0,
+  y: 0,
+  vx: 0,
+  vy: 0,
+  life: 0,
+  dur: 0.7,
+  rx: 5,
+  maxRx: 24,
+  alpha: 0.48,
+  boost: false
+}));
+let oarRippleIdx = 0;
+
 let nextShotId = 0;
 
 function loadSavedDifficulty() {
@@ -1316,6 +1346,8 @@ function captureRewindSnapshot() {
     riverDebris: cloneObjList(riverDebris),
     boatWakePool: cloneObjList(boatWakePool),
     wakePoolIdx,
+    oarRipples: cloneObjList(oarRipples),
+    oarRippleIdx,
     testStats: { ...testStats }
   });
 }
@@ -1375,6 +1407,8 @@ function stepRewindBack() {
   restoreObjPool(riverDebris, snap.riverDebris);
   restoreObjPool(boatWakePool, snap.boatWakePool);
   wakePoolIdx = snap.wakePoolIdx;
+  if (snap.oarRipples) restoreObjPool(oarRipples, snap.oarRipples);
+  if (typeof snap.oarRippleIdx === 'number') oarRippleIdx = snap.oarRippleIdx;
   Object.assign(testStats, snap.testStats);
   btnSpecial.classList.remove('is-pressed');
   btnFire.classList.remove('is-pressed');
@@ -1573,6 +1607,9 @@ function createBoss() {
     stunDmgMult: 1.0,
     breachDodgedByDash: false,
     tailSlamTimer: 0,
+    introTimer: 0,
+    introDur: BOSS_INTRO_DUR,
+    introStartX: W + 120,
     _divePopupCd: 0,
     _lastNudgeShotId: null
   };
@@ -1823,6 +1860,80 @@ function emitBoatWake(x, y, boost = false) {
   wp.boost = boost;
 }
 
+function clearOarRipples() {
+  for (const r of oarRipples) r.active = false;
+  oarRippleIdx = 0;
+}
+
+function pushOarRipple(kind, x, y, vx, vy, dur, rx, maxRx, alpha, boost) {
+  const r = oarRipples[oarRippleIdx];
+  oarRippleIdx = (oarRippleIdx + 1) % OAR_RIPPLE_MAX;
+  r.active = true;
+  r.kind = kind;
+  r.x = x;
+  r.y = y;
+  r.vx = vx;
+  r.vy = vy;
+  r.life = 0;
+  r.dur = dur;
+  r.rx = rx;
+  r.maxRx = maxRx;
+  r.alpha = alpha;
+  r.boost = boost;
+}
+
+function emitOarStrokeRipples(boat, spdNorm, isBoosted, isPowerPull) {
+  // Exact near-side oar-blade water entry on boat_row_b.webp
+  const bobY = Math.sin(state.time * 2.8) * 3.5;
+  const bladeX = boat.x - (isPowerPull ? 48 : 54);
+  const bladeY = boat.y + bobY + 37;
+  const inten = isBoosted ? 1.35 : 0.42 + Math.min(1, spdNorm) * 0.68;
+  const baseDur = isBoosted ? 0.62 : 0.68 + Math.random() * 0.14;
+  // 1-2 expanding 3/4 oval ripple rings right at the oar blade
+  pushOarRipple(
+    'ring',
+    bladeX,
+    bladeY,
+    0,
+    0,
+    baseDur,
+    5 + inten * 2,
+    18 + inten * 12,
+    Math.min(0.72, 0.28 + inten * 0.24),
+    isBoosted
+  );
+  if (isPowerPull || spdNorm > 0.35 || isBoosted) {
+    pushOarRipple(
+      'ring',
+      bladeX - 6,
+      bladeY + 1,
+      0,
+      0,
+      baseDur * 0.85,
+      4,
+      13 + inten * 9,
+      Math.min(0.58, 0.2 + inten * 0.2),
+      isBoosted
+    );
+  }
+  // 2-3 small bright droplets / swirl pips
+  const dropCount = isBoosted || isPowerPull ? 3 : 2;
+  for (let i = 0; i < dropCount; i++) {
+    pushOarRipple(
+      'drop',
+      bladeX + (Math.random() - 0.5) * 10,
+      bladeY + (Math.random() - 0.5) * 5,
+      -(34 + Math.random() * 32) * (isBoosted ? 1.3 : 1),
+      (Math.random() - 0.65) * 26,
+      0.38 + Math.random() * 0.2,
+      1.8 + inten * 1.1,
+      1.8 + inten * 1.1,
+      Math.min(0.8, 0.34 + inten * 0.26),
+      isBoosted
+    );
+  }
+}
+
 function getVisualRiverTopY(x) {
   const coveX = state.river ? state.river.coveX : 0;
   return getVisualShoreContourY(x, coveX);
@@ -1994,6 +2105,7 @@ function resetMatch(mode = 'approach') {
   state.river = createRiverState();
   state.river.coveX = mode === 'approach' ? W : 0;
   clearBoatWakePool();
+  clearOarRipples();
   state.approach = createApproachState();
   if (mode === 'boss') {
     state.approach.progress = 1;
@@ -2052,7 +2164,7 @@ function startBattle() {
   else startLevel1();
 }
 
-function enterBossBattleFromApproach() {
+function enterBossBattleFromApproach({ skipIntro = false } = {}) {
   const carriedDmg = Math.min(
     state.boss.maxHp * LEVEL1_PACE.teaserTotalDamageCap,
     state.approach.teaserTotalDamage
@@ -2071,11 +2183,22 @@ function enterBossBattleFromApproach() {
   state.boss = createBoss();
   state.boss.active = true;
   state.boss.hp = Math.max(1, Math.round(state.boss.maxHp - carriedDmg));
+  if (!skipIntro) {
+    state.boss.introTimer = BOSS_INTRO_DUR;
+    state.boss.introDur = BOSS_INTRO_DUR;
+    state.boss.introStartX = W + 120;
+    state.boss.x = state.boss.introStartX;
+    state.boss.y = BOSS_CFG.homeY;
+    state.boss.submerge = 0.85;
+    state.boss.state = 'stalk';
+    state.boss.spriteKey = 'bossSwimA';
+  }
   state.enemySpawnTimer = 2.6;
   state.obstacleSpawnTimer = 3.6;
   SFX.roar();
-  spawnSplash(state.boss.x, state.boss.y - 6, 18, 175, '#dcf7ff', 3.8);
-  spawnRipple(state.boss.x, state.boss.y - 12, 18, 86, 'rgba(224,247,255,0.48)', 2.4);
+  const splashX = skipIntro ? state.boss.x : W - 26;
+  spawnSplash(splashX, state.boss.y - 6, 18, 175, '#dcf7ff', 3.8);
+  spawnRipple(splashX, state.boss.y - 12, 18, 86, 'rgba(224,247,255,0.48)', 2.4);
   showBanner(`МЕГАЩУКА! ${state.boss.hp} / ${state.boss.maxHp} HP`, 2.3);
   syncUI();
   updateHUD();
@@ -2095,6 +2218,7 @@ function endBattle(victory) {
     state.boss.stunDurOverride = 0;
     state.boss.stunDmgMult = 1.0;
     state.boss.breachDodgedByDash = false;
+    state.boss.introTimer = 0;
   }
   if (state.boat) state.boat.oarBonkTimer = 0;
   hideBanner();
@@ -2326,7 +2450,7 @@ function devJumpToBoss() {
   if (state.mode === 'approach') {
     state.approach.progress = 1;
     state.approach.elapsed = LEVEL1_PACE.approachDuration;
-    enterBossBattleFromApproach();
+    enterBossBattleFromApproach({ skipIntro: true });
   } else if (state.mode !== 'boss') {
     startBossDirect();
   } else {
@@ -3026,7 +3150,7 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
   let sx = xOverride !== null ? xOverride : W + 62;
   if (type === 'torpedo' && hasNoTelegraphs() && state.boat) {
     // No warning pause on normal/hard, so guarantee an honest horizontal gap from the hull
-    sx = Math.max(sx, state.boat.x + 360);
+    sx = Math.max(sx, state.boat.x + 420);
   }
   const topY = getEnemyMinY(W - 40, type);
   const botY = getEnemyMaxY(W - 40);
@@ -3063,7 +3187,12 @@ function spawnEnemy(type, yOverride = null, xOverride = null) {
     tilt: 0,
     hurt: 0,
     fireCd: type === 'spitter' ? 1.1 + Math.random() * 0.6 : 0,
-    spitHoldTimer: 0,
+    spitAnimTimer: 0,
+    dashCd: type === 'perch' ? 1.5 + Math.random() * 1.1 : 0,
+    dashWarnT: 0,
+    dashT: 0,
+    dashVx: 0,
+    dashVy: 0,
     snapTimer: 0,
     snapCd: 0,
     warnT: type === 'torpedo' && !hasNoTelegraphs() ? cfg.warnT : 0,
@@ -3816,6 +3945,17 @@ function updateWaterFlow(dt) {
     wp.r += (wp.boost ? 24 : 15) * dt;
     if (wp.life >= wp.dur) wp.active = false;
   }
+  for (const or of oarRipples) {
+    if (!or.active) continue;
+    or.life += dt;
+    or.x -= (or.boost ? 132 : 96) * mult * dt;
+    if (or.kind === 'drop') {
+      or.x += or.vx * dt;
+      or.y += or.vy * dt;
+      or.vy *= Math.exp(-3.5 * dt);
+    }
+    if (or.life >= or.dur) or.active = false;
+  }
 }
 
 function updateBoat(dt) {
@@ -3908,7 +4048,12 @@ function updateBoat(dt) {
   const boatSpd = Math.hypot(b.vx, b.vy);
   const spdNorm = Math.min(1.5, boatSpd / BOAT_CFG.speed);
   const rowHz = isDashing ? 11.5 : 2.2 + spdNorm * 5.8;
+  const prevRowStep = Math.floor(b.rowPhase) % 4;
   b.rowPhase = (b.rowPhase + dt * rowHz) % 4;
+  const nextRowStep = Math.floor(b.rowPhase) % 4;
+  if (!grabbed && nextRowStep !== prevRowStep && (nextRowStep === 1 || nextRowStep === 3)) {
+    emitOarStrokeRipples(b, spdNorm, isBoosted, nextRowStep === 3);
+  }
 
   // Stern foam wake puffs & ripples (stronger during shield-wave boost)
   const wakeEmitRate = isBoosted ? 26 : 12;
@@ -4036,6 +4181,38 @@ function updateBoss(dt) {
   }
   if (boss._divePopupCd > 0) boss._divePopupCd = Math.max(0, boss._divePopupCd - dt);
   if (boss.state !== 'dive_approach') boss.diveRemainingSec = 0;
+
+  if (boss.introTimer > 0) {
+    boss.introTimer = Math.max(0, boss.introTimer - dt);
+    const frac = 1 - boss.introTimer / Math.max(0.01, boss.introDur || BOSS_INTRO_DUR);
+    const ease = 1 - Math.pow(1 - frac, 3); // easeOutCubic
+    const startX = boss.introStartX || W + 120;
+    boss.state = 'stalk';
+    boss.spriteKey = getBossSwimKey(boss.animTime, 7.6);
+    boss.depth = 0;
+    boss.jumpH = 0;
+    boss.scale = 1;
+    boss.x = startX + (BOSS_CFG.homeX - startX) * ease;
+    boss.y = BOSS_CFG.homeY + Math.sin(frac * Math.PI * 2) * 10;
+    boss.submerge = 0.85 + (0.74 - 0.85) * ease;
+    boss.tilt = (1 - ease) * -0.05 + Math.sin(state.time * 4.5) * 0.025;
+    if (boss.x < W + 70) {
+      if (Math.random() < dt * 20) {
+        spawnSplash(boss.x - 95, boss.y + 12 + (Math.random() - 0.5) * 14, 2, 115, '#e0f7ff', 3.4);
+      }
+      if (Math.random() < dt * 14) {
+        spawnRipple(boss.x - 86, boss.y + 14, 8, 42, 'rgba(224,247,255,0.58)', 2.1);
+      }
+      if (Math.random() < dt * 18) {
+        spawnSplash(boss.x + 86, boss.y + 8 + (Math.random() - 0.5) * 16, 1, 72, '#bae6fd', 2.4);
+      }
+    }
+    if (boss.introTimer <= 0) {
+      boss.stateT = 0;
+      boss.attackCd = 1.1;
+    }
+    return;
+  }
 
   const isDeep = boss.state === 'dive_approach' && (boss.diveSub === 'track' || boss.diveSub === 'lock' || boss.depth >= 0.55);
   if (!isDeep && boss.state !== 'breach_jump' && boss.state !== 'boat_grab' && Math.hypot(boss.x - b.x, boss.y - b.y) < BOSS_CFG.bumpRadius * boss.scale + 18) {
@@ -4548,17 +4725,68 @@ function updateEnemies(dt) {
     if (e.hurt > 0) e.hurt = Math.max(0, e.hurt - dt);
     if (e.snapTimer > 0) e.snapTimer = Math.max(0, e.snapTimer - dt);
     if (e.snapCd > 0) e.snapCd = Math.max(0, e.snapCd - dt);
-    if (e.spitHoldTimer > 0) e.spitHoldTimer = Math.max(0, e.spitHoldTimer - dt);
+    if (e.spitAnimTimer > 0) e.spitAnimTimer = Math.max(0, e.spitAnimTimer - dt);
 
     if (e.type === 'perch') {
       const toBoat = Math.atan2(b.y - e.y, b.x - e.x);
       const dist = Math.hypot(b.x - e.x, b.y - e.y);
       const spd = ENEMY_CFG.perch.speed * speedMult;
-      e.vx += (Math.min(-60 * speedMult, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.2);
-      e.vy += (Math.sin(toBoat) * spd * 0.72 - e.vy) * Math.min(1, dt * 2.2);
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
-      e.tilt = Math.max(-0.18, Math.min(0.18, e.vy * -0.001));
+      const launchPerchDash = () => {
+        const dx = Math.max(120, e.x - b.x);
+        const steerY = Math.max(-0.42, Math.min(0.42, (b.y - e.y) / dx));
+        const len = Math.hypot(-1, steerY);
+        const dSpd = PERCH_DASH_CFG.speed * speedMult;
+        e.dashVx = (-1 / len) * dSpd;
+        e.dashVy = (steerY / len) * dSpd;
+        e.vx = e.dashVx;
+        e.vy = e.dashVy;
+        e.dashT = PERCH_DASH_CFG.dur;
+        spawnRipple(e.x + 26, e.y + 4, 4, 22, 'rgba(224,247,255,0.68)', 1.8);
+        spawnSplash(e.x + 28, e.y + 4, 3, 74, '#e0f7ff', 2.4);
+      };
+
+      if (e.dashWarnT > 0) {
+        e.dashWarnT = Math.max(0, e.dashWarnT - dt);
+        e.vx *= Math.exp(-8 * dt);
+        e.vy *= Math.exp(-8 * dt);
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        if (e.dashWarnT <= 0) launchPerchDash();
+      } else if (e.dashT > 0) {
+        e.dashT = Math.max(0, e.dashT - dt);
+        e.x += e.dashVx * dt;
+        e.y += e.dashVy * dt;
+        e.tilt = Math.max(-0.22, Math.min(0.22, e.dashVy * -0.0009));
+        if (Math.random() < dt * 16) {
+          spawnSplash(e.x + 28, e.y + 5 + (Math.random() - 0.5) * 6, 1, 64, '#e0f7ff', 2.1);
+        }
+        if (e.dashT <= 0) {
+          e.vx = e.dashVx * 0.42;
+          e.vy = e.dashVy * 0.42;
+        }
+      } else {
+        e.vx += (Math.min(-60 * speedMult, Math.cos(toBoat) * spd) - e.vx) * Math.min(1, dt * 2.2);
+        e.vy += (Math.sin(toBoat) * spd * 0.72 - e.vy) * Math.min(1, dt * 2.2);
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.tilt = Math.max(-0.18, Math.min(0.18, e.vy * -0.001));
+        if (e.dashCd > 0) e.dashCd -= dt;
+        if (
+          e.dashCd <= 0 &&
+          e.x >= PERCH_DASH_CFG.minX &&
+          e.x <= PERCH_DASH_CFG.maxX &&
+          dist >= PERCH_DASH_CFG.minBoatDist &&
+          e.x > b.x + 55
+        ) {
+          e.dashCd = PERCH_DASH_CFG.cdMin + Math.random() * (PERCH_DASH_CFG.cdMax - PERCH_DASH_CFG.cdMin);
+          if (!hasNoTelegraphs()) {
+            e.dashWarnT = PERCH_DASH_CFG.warnDur;
+            spawnRipple(e.x + 12, e.y + 4, 4, 20, 'rgba(186,230,253,0.62)', 1.6);
+          } else {
+            launchPerchDash();
+          }
+        }
+      }
       if (dist < 180 && e.snapCd <= 0) {
         e.snapCd = 0.78;
         if (!hasNoTelegraphs()) {
@@ -4596,8 +4824,8 @@ function updateEnemies(dt) {
           life: 4.0
         });
         spawnRipple(mouth.x, mouth.y, 4, 24, 'rgba(34, 211, 238, 0.85)', 2.2);
-        spawnSplash(mouth.x, mouth.y, 4, 65, '#a5f3fc', 2.4);
-        e.spitHoldTimer = hasNoTelegraphs() ? 0.05 : 0.12;
+        spawnSplash(mouth.x, mouth.y, 3, 72, '#a5f3fc', 2.2);
+        e.spitAnimTimer = SPITTER_SPIT_ANIM_DUR;
         e.fireCd = ENEMY_CFG.spitter.fireCd;
       }
     } else if (e.type === 'torpedo') {
@@ -4605,11 +4833,14 @@ function updateEnemies(dt) {
         e.warnT -= dt;
       } else {
         e.x += e.vx * dt;
-        if (Math.random() < 0.82) {
-          spawnRipple(e.x + 44, e.y + 6, 4, 24, 'rgba(224,247,255,0.62)', 1.8);
+        if (Math.random() < 0.92) {
+          spawnRipple(e.x + 48, e.y + 6, 4, 28, 'rgba(224,247,255,0.68)', 1.9);
         }
-        if (Math.random() < 0.65) {
-          spawnSplash(e.x + 48, e.y + 6 + (Math.random() - 0.5) * 8, 1, 78, '#e0f7ff', 2.8);
+        if (Math.random() < 0.88) {
+          spawnSplash(e.x + 52 + Math.random() * 8, e.y + 5 + (Math.random() - 0.5) * 10, 2, 92, '#e0f7ff', 2.7);
+        }
+        if (Math.random() < 0.55) {
+          spawnSplash(e.x + 64 + Math.random() * 12, e.y + 6 + (Math.random() - 0.5) * 12, 1, 48, '#bae6fd', 2.1);
         }
       }
     }
@@ -5106,7 +5337,8 @@ function drawWaterClippedSprite(
     collarAlpha = 1,
     collarWidthScale = 1,
     collarHalfW = null,
-    collarOffsetX = 0
+    collarOffsetX = 0,
+    groundedRock = false
   } = {}
 ) {
   if (!isImgReady(key)) return null;
@@ -5244,11 +5476,30 @@ function drawWaterClippedSprite(
     subCtx.globalCompositeOperation = 'source-atop';
     const baseTint = tintAlpha !== null ? tintAlpha : 0.56 + Math.min(0.16, Math.max(0, clampedSub - 0.35) * 0.28);
     const tg = subCtx.createLinearGradient(0, Math.max(0, localWaterY - 4), 0, bh);
-    tg.addColorStop(0, `rgba(11, 78, 88, ${Math.min(0.76, baseTint).toFixed(2)})`);
-    tg.addColorStop(1, `rgba(6, 52, 62, ${Math.min(0.84, baseTint + 0.12).toFixed(2)})`);
+    if (groundedRock) {
+      tg.addColorStop(0, 'rgba(8, 44, 52, 0.68)');
+      tg.addColorStop(0.35, 'rgba(8, 42, 50, 0.78)');
+      tg.addColorStop(1, 'rgba(6, 30, 38, 0.90)');
+    } else {
+      tg.addColorStop(0, `rgba(11, 78, 88, ${Math.min(0.76, baseTint).toFixed(2)})`);
+      tg.addColorStop(1, `rgba(6, 52, 62, ${Math.min(0.84, baseTint + 0.12).toFixed(2)})`);
+    }
     subCtx.fillStyle = tg;
     subCtx.fillRect(0, 0, bw, bh);
     subCtx.restore();
+
+    if (groundedRock) {
+      // Narrow wet-stone dark band clipped strictly inside the rock sprite's own alpha silhouette
+      sctx.save();
+      sctx.globalCompositeOperation = 'source-atop';
+      const wetBandG = sctx.createLinearGradient(0, Math.max(0, localWaterY - 8), 0, Math.min(bh, localWaterY + 3));
+      wetBandG.addColorStop(0, 'rgba(8, 44, 52, 0)');
+      wetBandG.addColorStop(0.55, 'rgba(8, 44, 52, 0.54)');
+      wetBandG.addColorStop(1, 'rgba(6, 32, 40, 0.66)');
+      sctx.fillStyle = wetBandG;
+      sctx.fillRect(0, Math.max(0, localWaterY - 8), bw, 12);
+      sctx.restore();
+    }
 
     const step = Math.max(2, Math.min(4, rippleStep));
     const subSpan = Math.max(1, bh - localWaterY);
@@ -5261,6 +5512,30 @@ function drawWaterClippedSprite(
       const dx = Math.sin(state.time * 6.5 + sy * 0.22 + cx * 0.05) * rippleAmp * (0.4 + 0.6 * depthFrac);
       ctx.drawImage(scratchSub, 0, sy, bw, sh, leftX + dx, topY + sy, bw, sh);
     }
+    ctx.restore();
+  }
+
+  // Upper/back arm of upstream-right horseshoe bow surge (drawn beneath dry upper rock in 3/4 view)
+  if (groundedRock && collar && localWaterY > 2 && localWaterY < bh - 2) {
+    const hw = collarHalfW !== null ? collarHalfW : Math.min(w * 0.44, 96);
+    const rx = hw * 1.04;
+    const ry = Math.max(8, hw * 0.25);
+    const colX = drawCenterX + collarOffsetX - hw * 0.02;
+    const wave = Math.sin(state.time * 5.2 + cx * 0.06) * 1.2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.62 * alpha;
+    ctx.strokeStyle = 'rgba(186, 246, 255, 0.85)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(colX, worldWaterY + wave * 0.35, rx, ry, 0, -Math.PI * 0.78, 0.08);
+    ctx.stroke();
+    ctx.globalAlpha = 0.78 * alpha;
+    ctx.strokeStyle = 'rgba(245, 254, 255, 0.92)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(colX + 1.5, worldWaterY - 0.6 + wave * 0.35, rx * 0.98, ry * 0.95, 0, -Math.PI * 0.68, 0.06);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -5294,6 +5569,67 @@ function drawWaterClippedSprite(
     const collarX = drawCenterX + collarOffsetX;
     const ringPulse = (state.time * 1.15 + (cx % 17) * 0.13) % 1;
     ctx.save();
+
+    if (groundedRock) {
+      const rx = hw * 1.04;
+      const ry = Math.max(8, hw * 0.25);
+      const colX = collarX - hw * 0.02;
+      const wave = Math.sin(state.time * 5.2 + cx * 0.06) * 1.2;
+      ctx.lineCap = 'round';
+      // Narrow dark wet contact crease strictly hugging the front waterline (no floating oval shadow)
+      ctx.globalAlpha = 0.50 * alpha;
+      ctx.strokeStyle = 'rgba(8, 44, 52, 0.95)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(colX, worldWaterY + 1.2 + wave * 0.25, rx * 0.95, ry * 0.92, 0, -0.04, Math.PI * 0.74);
+      ctx.stroke();
+
+      // Upstream-RIGHT horseshoe foam bow surge wrapping cleanly back-left along lower flank
+      ctx.globalAlpha = 0.76 * alpha;
+      ctx.strokeStyle = 'rgba(186, 246, 255, 0.92)';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(colX, worldWaterY + wave * 0.35, rx, ry, 0, -0.10, Math.PI * 0.76);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.92 * alpha;
+      ctx.strokeStyle = 'rgba(245, 254, 255, 0.96)';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.ellipse(colX + 1.5, worldWaterY - 0.3 + wave * 0.35, rx * 0.98, ry * 0.94, 0, -0.12, Math.PI * 0.68);
+      ctx.stroke();
+
+      // Bright churning nose crest right against incoming right->left current
+      ctx.globalAlpha = (0.78 + Math.sin(state.time * 7.2 + cx * 0.09) * 0.16) * alpha;
+      ctx.strokeStyle = '#f8feff';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(colX + 2.2, worldWaterY + wave * 0.3, rx * 1.01, ry * 0.98, 0, -0.28, 0.36);
+      ctx.stroke();
+
+      // Downstream LEFT foam filaments peeling off both horseshoe shoulders
+      const tips = [
+        { tx: colX - rx * 0.68, ty: worldWaterY - ry * 0.72, dy: -2.2 },
+        { tx: colX - rx * 0.66, ty: worldWaterY + ry * 0.74, dy: 2.4 },
+        { tx: colX - rx * 0.48, ty: worldWaterY + ry * 0.88, dy: 3.4 }
+      ];
+      for (let k = 0; k < tips.length; k++) {
+        const tp = tips[k];
+        const shift = (state.time * 58 + k * 14 + (cx % 13)) % 24;
+        const len = 14 + k * 5;
+        const fade = Math.max(0.12, 1 - shift / 24);
+        ctx.globalAlpha = 0.42 * fade * alpha;
+        ctx.strokeStyle = k === 0 ? 'rgba(224, 247, 255, 0.9)' : 'rgba(240, 253, 255, 0.9)';
+        ctx.lineWidth = k === 2 ? 1.3 : 1.7;
+        ctx.beginPath();
+        ctx.moveTo(tp.tx - shift * 0.7, tp.ty);
+        ctx.lineTo(tp.tx - shift * 0.7 - len, tp.ty + tp.dy);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+      return { worldWaterY, w, h, drawCenterX, drawCenterY };
+    }
 
     if (softEdge) {
       // Soft teal mist feather along the wavy chin waterline so straight horizontal cuts vanish
@@ -5950,6 +6286,41 @@ function drawShadow(x, y, rx, ry, alpha = 0.28) {
   ctx.restore();
 }
 
+function drawOarRipples() {
+  ctx.save();
+  for (const or of oarRipples) {
+    if (!or.active) continue;
+    const t = Math.min(1, or.life / Math.max(0.01, or.dur));
+    const fade = 1 - t;
+    if (fade <= 0.02) continue;
+    if (or.kind === 'ring') {
+      const ease = 1 - fade * fade;
+      const rx = or.rx + (or.maxRx - or.rx) * ease;
+      const ry = Math.max(2.5, rx * 0.38);
+      ctx.globalAlpha = or.alpha * fade;
+      ctx.strokeStyle = or.boost ? '#e0f7ff' : '#bae6fd';
+      ctx.lineWidth = Math.max(0.8, 1.65 * (1 - t * 0.45));
+      ctx.beginPath();
+      ctx.ellipse(or.x, or.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Subtle inner swirl crescent
+      ctx.globalAlpha = or.alpha * fade * 0.55;
+      ctx.strokeStyle = '#f0fdff';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(or.x, or.y, rx * 0.62, ry * 0.62, 0, 0.25, Math.PI * 0.92);
+      ctx.stroke();
+    } else {
+      ctx.globalAlpha = or.alpha * fade;
+      ctx.fillStyle = '#f0fdff';
+      ctx.beginPath();
+      ctx.ellipse(or.x, or.y, or.rx * (1 - t * 0.3), or.rx * 0.62 * (1 - t * 0.3), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawBoat() {
   const b = state.boat;
   if (
@@ -6213,16 +6584,19 @@ function drawBoss() {
   const isLatched = boss.state === 'boat_grab' && boss.grabSub === 'latch';
   const isLunge = boss.state === 'lunge_dash' || boss.state === 'lunge_warn';
   const isVolley = boss.state === 'wave_volley';
+  const isIntro = boss.introTimer > 0;
   const bossUndul = isSwimPair
     ? isLunge
       ? { slices: 32, amp: 9.5, phase: boss.animTime * 15.0, waveK: 4.0, foreshorten: 0.11 }
+      : isIntro
+      ? { slices: 32, amp: 11.5, phase: boss.animTime * 11.5, waveK: 3.8, foreshorten: 0.10 }
       : isVolley
       ? { slices: 32, amp: 10.5, phase: boss.animTime * 10.8, waveK: 3.6, foreshorten: 0.10 }
       : { slices: 32, amp: 8.5, phase: boss.animTime * 6.8, waveK: 3.4, foreshorten: 0.08 }
     : isStunPose
     ? { slices: 24, amp: 1.8, phase: boss.animTime * 5.0, waveK: 2.8, foreshorten: 0.02 }
     : null;
-  const wake = boss.state === 'lunge_dash' ? 1.65 : boss.state === 'wave_volley' ? 1.35 : isLatched ? 1.45 : 1.05;
+  const wake = boss.state === 'lunge_dash' ? 1.65 : isIntro ? 1.55 : boss.state === 'wave_volley' ? 1.35 : isLatched ? 1.45 : 1.05;
   const poseRefH = isSwimPair || isStunPose ? 92 : isTailSlamPose || isGrabPose ? 110 : 165;
   const poseCollarW = isSwimPair || isSmug || isStunPose ? 96 : isTailSlamPose ? 92 : isGrabPose ? 88 : 68;
 
@@ -6289,6 +6663,8 @@ function drawEnemyEntity(e) {
   let submerge = 0.5;
   let undul = null;
   let wake = 1.0;
+  let recoilX = 0;
+  let extraFlash = false;
 
   if (e.type === 'perch') {
     key = 'enemyPerch';
@@ -6296,26 +6672,70 @@ function drawEnemyEntity(e) {
     perspScale = 0.90 + depthT * 0.18;
     scale = perspScale * (e.snapTimer > 0 ? 1 + Math.sin((e.snapTimer / 0.18) * Math.PI) * 0.025 : 1);
     submerge = 0.5;
-    undul = { slices: 24, amp: 4.8, phase: e.animTime * 10.5, waveK: 3.2, foreshorten: 0.09 };
-    wake = 0.85;
+    if (e.dashT > 0) {
+      undul = { slices: 24, amp: 6.4, phase: e.animTime * 18.0, waveK: 3.8, foreshorten: 0.10 };
+      wake = 1.45;
+    } else {
+      undul = { slices: 24, amp: 4.8, phase: e.animTime * 10.5, waveK: 3.2, foreshorten: 0.09 };
+      wake = 0.85;
+    }
+    if (e.dashWarnT > 0 && Math.floor(e.dashWarnT * 24) % 2 === 0) {
+      extraFlash = true;
+    }
   } else if (e.type === 'torpedo') {
     key = 'enemyTorpedo';
     submerge = 0.55;
     undul = { slices: 26, amp: 5.2, phase: e.animTime * 17.5, waveK: 4.0, foreshorten: 0.10 };
     wake = 1.55;
+    if (e.warnT <= 0) {
+      // Lightweight zero-allocation foam ribbon + trailing bubbles behind fast torpedo tail
+      const wy = e.y + bobY + 5;
+      ctx.save();
+      ctx.lineCap = 'round';
+      const trailG = ctx.createLinearGradient(e.x + 36, wy, e.x + 104, wy);
+      trailG.addColorStop(0, 'rgba(240, 253, 255, 0.72)');
+      trailG.addColorStop(0.55, 'rgba(186, 230, 253, 0.36)');
+      trailG.addColorStop(1, 'rgba(186, 230, 253, 0)');
+      ctx.strokeStyle = trailG;
+      ctx.lineWidth = 5.2;
+      ctx.beginPath();
+      ctx.moveTo(e.x + 40, wy);
+      ctx.lineTo(e.x + 98, wy + Math.sin(e.animTime * 28) * 2.2);
+      ctx.stroke();
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.52)';
+      ctx.beginPath();
+      ctx.moveTo(e.x + 42, wy - 6);
+      ctx.lineTo(e.x + 86, wy - 9);
+      ctx.moveTo(e.x + 42, wy + 6);
+      ctx.lineTo(e.x + 86, wy + 9);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(240, 253, 255, 0.75)';
+      for (let k = 0; k < 3; k++) {
+        const px = e.x + 54 + ((e.animTime * 140 + k * 19) % 44);
+        const py = wy + Math.sin(e.animTime * 22 + k * 2.1) * (4 + k);
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(1.2, 2.7 - k * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   } else if (e.type === 'pike') {
     key = 'enemyPike';
     submerge = 0.57;
     undul = { slices: 26, amp: 6.2, phase: e.animTime * 10.0, waveK: 3.5, foreshorten: 0.09 };
     wake = 1.15;
   } else {
-    key = e.spitHoldTimer > 0 ? 'enemySpitterSpit' : 'enemySpitterIdle';
+    key = e.spitAnimTimer > 0 ? 'enemySpitterSpit' : 'enemySpitterIdle';
+    if (e.spitAnimTimer > 0) {
+      recoilX = Math.sin((e.spitAnimTimer / SPITTER_SPIT_ANIM_DUR) * Math.PI) * 2.8;
+    }
     submerge = 0.5;
     undul = { slices: 24, amp: 3.4, phase: e.animTime * 7.4, waveK: 3.0, foreshorten: 0.06 };
     wake = 0.9;
   }
 
-  drawWaterClippedSprite(key, e.x, e.y + bobY, e.drawW, {
+  drawWaterClippedSprite(key, e.x + recoilX, e.y + bobY, e.drawW, {
     scale,
     tilt: e.tilt || 0,
     flipX: ENEMY_CFG[e.type].flipX,
@@ -6327,7 +6747,7 @@ function drawEnemyEntity(e) {
     collar: true,
     collarWake: wake,
     collarHalfW: e.drawW * (e.type === 'perch' ? perspScale : 1) * 0.4,
-    hitFlash: e.hurt > 0,
+    hitFlash: e.hurt > 0 || extraFlash,
     undulate: undul
   });
 }
@@ -6959,20 +7379,63 @@ function render() {
     ctx.restore();
   }
 
+  drawOarRipples();
+
   // Soft water-surface contact shadows (aerial boss keeps shadow pinned on surface)
   for (const o of state.obstacles) {
     if (o.type === 'rock') {
+      const hw = o.drawW * (o.collarHalfWScale || 0.42);
+      const wy = o.y + 5;
       ctx.save();
+      // 1) Downstream (LEFT) darkened leeward water slipstream matching right->left river flow
+      const leeG = ctx.createLinearGradient(o.x - o.r * 0.1, wy, o.x - o.r * 2.9, wy);
+      leeG.addColorStop(0, 'rgba(7, 46, 56, 0.34)');
+      leeG.addColorStop(0.55, 'rgba(7, 46, 56, 0.16)');
+      leeG.addColorStop(1, 'rgba(7, 46, 56, 0)');
+      ctx.fillStyle = leeG;
+      ctx.beginPath();
+      ctx.moveTo(o.x - o.r * 0.08, wy - 9);
+      ctx.lineTo(o.x - o.r * 2.9, wy - 20);
+      ctx.lineTo(o.x - o.r * 2.9, wy + 21);
+      ctx.lineTo(o.x - o.r * 0.08, wy + 10);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2) Diverging V-shaped downstream (LEFT) wake/ripple arms with gentle shimmer
       ctx.lineCap = 'round';
+      const shim = Math.sin(state.time * 4.4 + o.y * 0.08) * 1.4;
+      const vTopG = ctx.createLinearGradient(o.x + hw * 0.18, wy - 7, o.x - hw * 2.35, wy - 19);
+      vTopG.addColorStop(0, 'rgba(224, 247, 255, 0.48)');
+      vTopG.addColorStop(0.55, 'rgba(186, 230, 253, 0.24)');
+      vTopG.addColorStop(1, 'rgba(186, 230, 253, 0)');
+      ctx.strokeStyle = vTopG;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(o.x + hw * 0.18, wy - 7);
+      ctx.quadraticCurveTo(o.x - hw * 1.05, wy - 13 + shim * 0.5, o.x - hw * 2.35, wy - 19 + shim);
+      ctx.stroke();
+
+      const vBotG = ctx.createLinearGradient(o.x + hw * 0.18, wy + 8, o.x - hw * 2.35, wy + 20);
+      vBotG.addColorStop(0, 'rgba(224, 247, 255, 0.52)');
+      vBotG.addColorStop(0.55, 'rgba(186, 230, 253, 0.26)');
+      vBotG.addColorStop(1, 'rgba(186, 230, 253, 0)');
+      ctx.strokeStyle = vBotG;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(o.x + hw * 0.18, wy + 8);
+      ctx.quadraticCurveTo(o.x - hw * 1.05, wy + 14 - shim * 0.5, o.x - hw * 2.35, wy + 20 - shim);
+      ctx.stroke();
+
+      // 3) Subtle drifting leeward eddy arcs inside the calm wake
       for (let k = 0; k < 2; k++) {
-        const shift = (state.time * 48 + k * 19) % 30;
-        const sx = o.x + o.r * 0.92 + shift * 0.45;
-        const sy = o.y + 12 + (k === 0 ? -4 : 5);
-        ctx.strokeStyle = `rgba(224, 247, 255, ${(0.24 - k * 0.06).toFixed(2)})`;
-        ctx.lineWidth = k === 0 ? 1.8 : 1.4;
+        const phase = (state.time * 42 + k * 20 + (o.x % 11)) % 36;
+        const fade = Math.max(0.08, 1 - phase / 36);
+        const ex = o.x - hw * 0.85 - phase * 0.95;
+        const ey = wy + (k === 0 ? -3 : 4) + Math.sin(state.time * 5 + k * 2) * 1.5;
+        ctx.strokeStyle = `rgba(224, 247, 255, ${(0.24 * fade).toFixed(2)})`;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + 16 + k * 8, sy);
+        ctx.ellipse(ex, ey, 6 + phase * 0.14, 2.2 + phase * 0.04, 0, k === 0 ? 0.3 : Math.PI + 0.3, k === 0 ? Math.PI - 0.3 : Math.PI * 2 - 0.3);
         ctx.stroke();
       }
       ctx.restore();
@@ -7013,7 +7476,8 @@ function render() {
           collarWake: isLog ? 1.05 : 0.72,
           collarAlpha: isLog ? 1.0 : 0.56,
           collarWidthScale: isLog ? 1.0 : 0.65,
-          collarHalfW: o.drawW * (o.collarHalfWScale || 0.42)
+          collarHalfW: o.drawW * (o.collarHalfWScale || 0.42),
+          groundedRock: !isLog
         });
         if (!drew) {
           ctx.save();
@@ -7338,7 +7802,12 @@ function stepSimulation(dt) {
   if (state.mode === 'title') {
     state.boat.x = BOAT_CFG.startX + Math.sin(state.time * 0.9) * 18;
     state.boat.y = BOAT_CFG.startY + Math.sin(state.time * 1.4) * 14;
+    const prevTitleStep = Math.floor(state.boat.rowPhase) % 4;
     state.boat.rowPhase = (state.boat.rowPhase + dt * 2.6) % 4;
+    const nextTitleStep = Math.floor(state.boat.rowPhase) % 4;
+    if (nextTitleStep !== prevTitleStep && (nextTitleStep === 1 || nextTitleStep === 3)) {
+      emitOarStrokeRipples(state.boat, 0.1, false, nextTitleStep === 3);
+    }
     state.boss.animTime += dt;
     state.boss.x = BOSS_CFG.homeX + Math.sin(state.time * 1.0) * 32;
     state.boss.y = BOSS_CFG.homeY + Math.sin(state.time * 1.5) * 26;
